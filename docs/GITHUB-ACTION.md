@@ -26,28 +26,43 @@ See the [independent consumer](../examples/programmatic-api/) for an evidence ge
 
 ## Publish the report as a short-lived artifact
 
-The `report` output is the only reliable way to locate the file: the action writes it inside the runner's temporary directory, so a fixed path will not find it. [glitchmuseum-report-artifact.yml](../examples/ci-integration/glitchmuseum-report-artifact.yml) is the complete workflow.
+The `report` output is the only reliable way to locate the file: the action writes it inside the runner's temporary directory, so a fixed path will not find it. The report itself holds assertion descriptions, `detail` strings, fingerprints and a runner path, so do not upload it as is. Copy an explicit allowlist of fields into a new file and upload that file. [glitchmuseum-report-artifact.yml](../examples/ci-integration/glitchmuseum-report-artifact.yml) is the complete workflow.
 
 ```yaml
 - id: regression
-  uses: fulminegit/glitchmuseum@v0.2.0
+  uses: fulminegit/glitchmuseum@8b2d727df3e0ef09356749e3d633158e8ae23bac # v0.2.0
   with:
     bundle: test/contract.json
     observed: observed.json
-- name: Upload the report
+- name: Select the shareable fields
+  id: shareable
   if: always() && steps.regression.outputs.report != ''
+  env:
+    REPORT: ${{ steps.regression.outputs.report }}
+  run: |
+    set -euo pipefail
+    out="$RUNNER_TEMP/glitchmuseum-shareable.json"
+    jq '{
+      exhibitId, revision, status,
+      counts: {total: .counts.total, passed: .counts.passed, failed: .counts.failed},
+      results: [.results[] | {id, operator, passed}]
+    }' "$REPORT" > "$out"
+    echo "file=$out" >> "$GITHUB_OUTPUT"
+- name: Upload the shareable report
+  if: always() && steps.shareable.outputs.file != ''
   uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
   with:
     name: glitchmuseum-report
-    path: ${{ steps.regression.outputs.report }}
+    path: ${{ steps.shareable.outputs.file }}
     retention-days: 3
     if-no-files-found: error
 ```
 
-Three details keep the upload from changing what the job reports:
+The pinned commit is the one the `v0.2.0` tag points to. Four details keep the upload small and the job status honest:
 
+- **Allowlist.** The shareable file has the exhibit ID, the revision, the status, the counts, and for each assertion its ID, operator and pass flag. Descriptions, `detail` strings, fingerprints, file paths and trace content stay out of the artifact and the job summary.
+- **Same selection in the summary.** The workflow writes the job summary from the shareable file, so it lists failed assertions by ID and operator only.
 - **Short retention.** `retention-days: 3` keeps the file only as long as a review needs it; the default is 90 days. Raise it only when your process keeps artifacts longer.
 - **Preserved job status.** The evaluation step still fails the job on a regression. The steps that read the report run with `if: always()`, so the upload and the summary happen after a failure without a `continue-on-error` that would turn the job green.
-- **Explicit summary selection.** Write the fields a reviewer needs into `$GITHUB_STEP_SUMMARY` instead of echoing the file: the exhibit ID, the revision, the status, the assertion counts and the failed assertion descriptions. The `detail` strings and the fingerprints stay in the artifact.
 
-The action writes a report only for exit code 0 and 1. Invalid evidence exits with 2 and produces no report, so the guarded upload step is skipped and the job fails on the evaluation step.
+The action writes a report only for exit code 0 and 1. Invalid evidence exits with 2 and produces no report, so the guarded steps are skipped, no artifact is uploaded and the job fails on the evaluation step.

@@ -21,28 +21,45 @@ jobs:
         run: node ./test/emit-observed.mjs > observed.json
       - name: Evaluate the contract
         id: regression
-        uses: fulminegit/glitchmuseum@v0.2.0
+        uses: fulminegit/glitchmuseum@8b2d727df3e0ef09356749e3d633158e8ae23bac # v0.2.0
         with:
           bundle: test/contract.json
           observed: observed.json
-      - name: Write the selected fields to the job summary
+      # The evaluator report also holds descriptions, details and fingerprints,
+      # and its path is inside the runner. Copy only an explicit allowlist of
+      # fields into a new file, and use that file for both the summary and the upload.
+      - name: Select the shareable fields
+        id: shareable
         if: always() && steps.regression.outputs.report != ''
         env:
           REPORT: ${{ steps.regression.outputs.report }}
         run: |
           set -euo pipefail
+          out="$RUNNER_TEMP/glitchmuseum-shareable.json"
+          jq '{
+            exhibitId, revision, status,
+            counts: {total: .counts.total, passed: .counts.passed, failed: .counts.failed},
+            results: [.results[] | {id, operator, passed}]
+          }' "$REPORT" > "$out"
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+      - name: Write the shareable fields to the job summary
+        if: always() && steps.shareable.outputs.file != ''
+        env:
+          SHAREABLE: ${{ steps.shareable.outputs.file }}
+        run: |
+          set -euo pipefail
           {
             echo "### GlitchMuseum regression check"
             echo
-            jq -r '"Exhibit `\(.exhibitId)` revision \(.revision): **\(.status)** - \(.counts.passed)/\(.counts.total) assertions passed."' "$REPORT"
+            jq -r '"Exhibit `\(.exhibitId)` revision \(.revision): **\(.status)** - \(.counts.passed)/\(.counts.total) assertions passed."' "$SHAREABLE"
             echo
-            jq -r '.results[] | select(.passed | not) | "- `\(.id)` (\(.operator)): \(.description)"' "$REPORT"
+            jq -r '.results[] | select(.passed | not) | "- `\(.id)` (\(.operator))"' "$SHAREABLE"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload the report
-        if: always() && steps.regression.outputs.report != ''
+      - name: Upload the shareable report
+        if: always() && steps.shareable.outputs.file != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: glitchmuseum-report
-          path: ${{ steps.regression.outputs.report }}
+          path: ${{ steps.shareable.outputs.file }}
           retention-days: 3
           if-no-files-found: error
