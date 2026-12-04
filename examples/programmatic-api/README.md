@@ -5,7 +5,7 @@ This directory is a consumer project with its own simulated export process and G
 Copy this example directory outside the monorepo. From the copy, install the pinned npm package and exercise the two outcomes.
 
 ```sh
-npm install --ignore-scripts --save-exact glitchmuseum-core@0.2.0
+npm install --ignore-scripts --save-exact glitchmuseum-core@0.3.0
 npm run verify
 npm run verify -- --regression
 ```
