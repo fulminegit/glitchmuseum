@@ -12,6 +12,43 @@ Use a public GitHub repository for the free Pages deployment. In Settings → Pa
 
 The workflow's verification job runs the desktop and mobile Playwright suite against the deployment URL. To repeat that check locally, set `GLITCHMUSEUM_PUBLIC_URL` to the verified HTTPS site root and run `npm run test:e2e`. Set the repository variable `GLITCHMUSEUM_SITE_URL` if Pages uses a custom domain and the social card should link to it.
 
+## Verify release checksums
+
+Each GitHub release includes a `SHA256SUMS.txt` manifest. Download both that file and the named asset before installing or unpacking the asset. For example, to verify `glitchmuseum-0.3.0.tar.gz` from v0.3.0 on Linux:
+
+```sh
+curl -fLO https://github.com/fulminegit/glitchmuseum/releases/download/v0.3.0/SHA256SUMS.txt
+curl -fLO https://github.com/fulminegit/glitchmuseum/releases/download/v0.3.0/glitchmuseum-0.3.0.tar.gz
+
+# The published manifest uses CRLF line endings; normalize them for shell tools.
+set -euo pipefail
+tr -d '\r' < SHA256SUMS.txt > SHA256SUMS.unix.txt
+grep '  glitchmuseum-0.3.0.tar.gz$' SHA256SUMS.unix.txt | sha256sum -c -
+```
+
+A successful check prints `glitchmuseum-0.3.0.tar.gz: OK`. To compare the hashes visually instead, run `sha256sum glitchmuseum-0.3.0.tar.gz` and compare its 64-character result with the manifest entry.
+
+On Windows PowerShell, verify the same release asset with `Get-FileHash`:
+
+```powershell
+$ErrorActionPreference = "Stop"
+$Asset = "glitchmuseum-0.3.0.tar.gz"
+$Line = Get-Content SHA256SUMS.txt |
+  Where-Object { $_ -match ("  " + [regex]::Escape($Asset) + "$") }
+if (-not $Line) {
+  throw "Manifest entry for $Asset was not found"
+}
+$Expected = ($Line -split "\s+")[0]
+$Actual = (Get-FileHash -Algorithm SHA256 $Asset).Hash.ToLowerInvariant()
+
+if ($Actual -ne $Expected) {
+  throw "SHA-256 mismatch for $Asset"
+}
+"SHA-256 match: $Asset"
+```
+
+The PowerShell command prints `SHA-256 match: glitchmuseum-0.3.0.tar.gz` when the hash equals the manifest. A mismatch means that the asset bytes and manifest entry do not belong together: do not install or unpack the asset as trusted, and re-download both files from the official release before investigating further.
+
 ## npm release
 
 The published npm packages are [Core](https://www.npmjs.com/package/glitchmuseum-core), [Spec](https://www.npmjs.com/package/glitchmuseum-spec), [CLI](https://www.npmjs.com/package/glitchmuseum), and [MCP](https://www.npmjs.com/package/glitchmuseum-mcp). Check version availability and owner access before publishing. Build with the full quality gate and run `npm pack --dry-run -w glitchmuseum-core -w glitchmuseum-spec -w glitchmuseum -w glitchmuseum-mcp`. Inspect the tarballs for notices, executables, data, and types. Use an authorized npm account to publish Core, Spec, CLI, then MCP. Confirm registry installation and execution in a clean consumer directory. [Release notes](RELEASE-v0.3.0.md)
