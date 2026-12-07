@@ -59,7 +59,7 @@ test("the browser benchmark measures each checked-in pair", async ({
 }) => {
   await page.goto("./#/lab/benchmark");
   await page.getByRole("button", { name: "Run catalog benchmark" }).click();
-  await expect(page.getByRole("status")).toContainText("12/12 pairs detected");
+  await expect(page.getByRole("status")).toContainText("15/15 pairs detected");
   await expect(page.getByRole("rowheader", { name: "GM-001" })).toBeVisible();
 });
 

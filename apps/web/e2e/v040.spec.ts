@@ -75,6 +75,19 @@ test("Theme switcher toggles Light and Dark mode cleanly and persists across rel
       animations: "disabled",
       fullPage: false,
     });
+    // Also capture tablet viewport (768x1024) in light mode and verify zero horizontal overflow
+    await page.setViewportSize({ width: 768, height: 1024 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: "docs/assets/v040-home-light-tablet.png",
+      animations: "disabled",
+      fullPage: false,
+    });
+    await page.setViewportSize({ width: 1280, height: 720 });
   }
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
@@ -123,12 +136,23 @@ test("Agent Diff 2.0, MCP Chaos Lab 2.0, and Compatibility Matrix work end-to-en
   await page.getByRole("tab", { name: /4\. Fix & GlitchGuard/ }).click();
   await expect(page.getByRole("tabpanel")).toContainText("glitchmuseum guard");
 
-  // Benchmark Lab 26-case Independent Held-Out Benchmark
+  // Benchmark Lab 100-case Versioned Corpus & 26-case Scalability Suite
   await page.goto("./#/lab/benchmark");
   await page
-    .getByRole("button", { name: /Run independent benchmark \(26 cases\)/ })
+    .getByRole("button", { name: /Run 100-case corpus \(v1\.0\.0\)/ })
     .click();
   await expect(
-    page.getByRole("region", { name: "Independent held-out benchmark" }),
-  ).toContainText("0.909");
+    page.getByRole("region", { name: "Versioned 100-case evaluation corpus" }),
+  ).toContainText("0.959");
+  await page
+    .getByRole("button", { name: /Run 26-case scalability suite/ })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Internal 26-case scalability suite" }),
+  ).toContainText("0.957");
+
+  // Museum 3.0 documented-incident provenance filter shows 4 exhibits (existing + GM-013, GM-014, GM-015)
+  await page.goto("./#/museum");
+  await page.getByLabel("Provenance").selectOption("documented-incident");
+  await expect(page.getByRole("status")).toHaveText("4 exhibits");
 });

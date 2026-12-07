@@ -119,8 +119,9 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
           <div>
             <p className="eyebrow">
               <Sparkles size={14} aria-hidden="true" />
-              Failure-to-Test Engine 3.0 ·{" "}
-              {computed.synthesis.verification.verificationTier}
+              Failure-to-Test Engine 3.1 ·{" "}
+              {computed.synthesis.verification.verificationTier} ·{" "}
+              {computed.synthesis.verification.correctionProvenance}
             </p>
             <h3>
               <CircleX className="fail" size={18} aria-hidden="true" />{" "}
@@ -157,8 +158,10 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
               transition: {computed.guardPass.run.contracts[0]?.transition})
             </h3>
             <p>
-              Pin the fingerprinted contract in GlitchGuard to detect if a
-              future prompt, tool, or model update reintroduces the failure:
+              Pin the SHA-256 content-hashed contract in GlitchGuard (protect{" "}
+              <code>.glitchmuseum/guard.json</code> with branch protection) to
+              detect if a future prompt, tool, or model update reintroduces the
+              failure:
             </p>
             <pre className="code-block" tabIndex={0}>
               {`glitchmuseum guard add ./contracts/${bundle.exhibit.id}.json\nglitchmuseum guard check ./observed.json --json`}

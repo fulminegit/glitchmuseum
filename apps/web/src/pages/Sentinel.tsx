@@ -377,6 +377,7 @@ export default function Sentinel() {
                 >
                   <option value="all">All statuses</option>
                   <option value="anomalies-detected">Anomalies detected</option>
+                  <option value="inconclusive">Inconclusive</option>
                   <option value="clean">Clean</option>
                 </select>
               </label>
@@ -514,9 +515,12 @@ export default function Sentinel() {
                     aria-label="Synthesized regression contract"
                   >
                     <h3>
-                      Failure-to-Test Engine 3.0{" "}
+                      Failure-to-Test Engine 3.1{" "}
                       <span className="pill">
                         {synthesis.verification.verificationTier}
+                      </span>{" "}
+                      <span className="pill">
+                        provenance: {synthesis.verification.correctionProvenance}
                       </span>
                     </h3>
                     <p className="muted-note">

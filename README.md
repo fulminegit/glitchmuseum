@@ -2,7 +2,7 @@
 
 # GlitchMuseum
 
-GlitchMuseum is an open-source, local-first AI agent reliability platform that turns observed agent failures into SHA-256 fingerprinted regression contracts. Replay evidence in the browser, monitor local trace directories opt-in with **Sentinel**, synthesize portable **FAIL → PASS** contracts with **Failure-to-Test Engine 3.0**, run post-hoc **Action Safety** checks, and guard merges offline with **GlitchGuard**—with zero paid LLM APIs.
+GlitchMuseum is an open-source, local-first AI agent reliability platform that turns observed agent failures into SHA-256 content-hashed regression contracts. Replay evidence in the browser, monitor local trace directories opt-in with **Sentinel**, synthesize portable **FAIL → PASS** contracts with **Failure-to-Test Engine 3.1**, run post-hoc **Action Safety** checks, and guard merges offline with **GlitchGuard**—with zero paid LLM APIs.
 
 ![GlitchMuseum homepage showing a local regression verdict](docs/assets/home-desktop.png)
 
@@ -40,15 +40,15 @@ Open the localhost URL printed by Vite. Try **The Phantom Test** in the Failure-
 
 ![The Failure-to-Fix Lab showing a passing report with three assertions](docs/assets/lab.png)
 
-## What's new in v0.4.0 (Release Candidate)
+## What's new in v0.4.0-rc.3 (Local Release Candidate)
 
-- **GlitchMuseum Sentinel:** Opt-in, workspace-scoped local trace watcher (`glitchmuseum sentinel init|scan|start|status|clusters|diff|report|purge`) with SHA-256 deduplication, partial-write deferral, recurring anomaly clustering, and an offline browser dashboard (`#/sentinel`). See [docs/SENTINEL.md](docs/SENTINEL.md).
-- **Failure-to-Test Engine 3.0:** Deterministically synthesizes GlitchSpec 1.0.0 bundles (`glitchmuseum synthesize`) with explicit 3-tier verification honesty (`structural-only` vs. `synthetic-twin-only` vs. `independent-observed`).
-- **GlitchGuard:** Pre-merge baseline regression gate (`glitchmuseum guard init|add|check|history`) with SHA-256 baseline tamper detection and allowlisted CI summaries. See [docs/GLITCHGUARD.md](docs/GLITCHGUARD.md).
-- **Action Safety Analyzer:** Post-hoc deterministic risk detector (`glitchmuseum safety`) explicitly scoped to `post-hoc-detection` (never claiming live runtime blocking). See [docs/SANDBOX-SECURITY.md](docs/SANDBOX-SECURITY.md) and [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
-- **Universal Trace Importer 2.0 (13 formats):** Adds `mcp-transcript`, `langgraph-events`, `evalview-trace`, `agentclash-run`, `generic-jsonl`, auto-detection, and in-process `registerTraceAdapter`. See [docs/COMPATIBILITY-MATRIX.md](docs/COMPATIBILITY-MATRIX.md) and [docs/PLUGIN-ADAPTERS.md](docs/PLUGIN-ADAPTERS.md).
-- **Onboarding & Diagnostics:** Run `glitchmuseum demo`, `glitchmuseum init --ci`, `glitchmuseum doctor`, `glitchmuseum chaos`, and `glitchmuseum benchmark --independent`.
-- **Museum 2.0 & GlitchPacks 2.0:** 12 paired exhibits (`GM-001`–`GM-012`) and 6 portable packs. See [docs/GLITCHPACKS.md](docs/GLITCHPACKS.md) and [docs/MIGRATE-0.4.md](docs/MIGRATE-0.4.md).
+- **GlitchMuseum Sentinel 2.1:** Opt-in, workspace-scoped local trace watcher (`glitchmuseum sentinel init|scan|start|status|clusters|diff|report|purge`) with full ancestor-segment `lstat` symlink/junction rejection, `dev`/`ino` open-handle checks, lockfile concurrency protection, corrupt-store `.corrupt` backup recovery, SHA-256 `contentHash` cursors, partial-write deferral, recurring anomaly clustering, and an offline browser dashboard (`#/sentinel`). See [docs/SENTINEL.md](docs/SENTINEL.md).
+- **Failure-to-Test Engine 3.1:** Deterministically synthesizes GlitchSpec 1.0.0 bundles (`glitchmuseum synthesize`) with five explicit verification provenance states (`synthesized-twin`, `manual-user-fixture`, `documented-observed-run`, `held-out-validation`, `inconclusive`) across TypeScript, CLI, MCP, Python SDK, and Web UI.
+- **GlitchGuard:** Pre-merge baseline regression gate (`glitchmuseum guard init|add|check|verify-baseline|history`) with SHA-256 content-hash checks (explicitly distinguished from digital signatures), duplicate/corrupted baseline rejection, PR baseline weakening detection (`verify-baseline`), minimal-permission CI example ([examples/guard-ci/glitchmuseum-guard.yml](examples/guard-ci/glitchmuseum-guard.yml)), and allowlisted CI summaries. See [docs/GLITCHGUARD.md](docs/GLITCHGUARD.md).
+- **Action Safety Analyzer:** Post-hoc deterministic risk detector (`glitchmuseum safety`) explicitly scoped to `post-hoc-detection`, enforcing fresh post-edit verification receipts (invalidating stale pre-edit or skipped tests) and detecting static shell obfuscation indicators (`obfuscated-command-signal`) without executing payloads. See [docs/SANDBOX-SECURITY.md](docs/SANDBOX-SECURITY.md) and [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
+- **Universal Trace Importer 2.0 (13 formats) & ExternalRunAdapter Manifest:** Adds `mcp-transcript`, `langgraph-events`, `evalview-trace` (`verified-documented`), `agentclash-run` (`verified-documented`), `generic-jsonl`, auto-detection, in-process `registerTraceAdapter`, and post-hoc `ExternalRunManifest` capture metadata. See [docs/COMPATIBILITY-MATRIX.md](docs/COMPATIBILITY-MATRIX.md) and [docs/PLUGIN-ADAPTERS.md](docs/PLUGIN-ADAPTERS.md).
+- **Versioned 100-Case Evaluation Corpus & Diagnostics:** Run `glitchmuseum demo`, `glitchmuseum init --ci`, `glitchmuseum doctor`, `glitchmuseum chaos`, and `glitchmuseum benchmark --corpus` (author-constructed 100-case corpus across 6 frozen splits with transparent zero-LLM limits—explicitly not third-party validation).
+- **Museum 3.0 & GlitchPacks 2.0:** 15 paired exhibits (`GM-001`–`GM-015`, including real documented-incident reconstructions `GM-009` and `GM-013`–`GM-015` from `modelcontextprotocol/servers#5039`, `openai/codex#66216`, and `google-gemini/gemini-cli#30415`) and 6 portable content-addressed packs. See [docs/GLITCHPACKS.md](docs/GLITCHPACKS.md) and [docs/MIGRATE-0.4.md](docs/MIGRATE-0.4.md).
 
 ## Run and export cases
 
@@ -103,7 +103,7 @@ Browse [unassigned good first issues](https://github.com/fulminegit/glitchmuseum
 
 ## Scope and licenses
 
-The first eight exhibits (`GM-001`–`GM-008`) and `GM-010`–`GM-012` are synthetic (`GM-009` documents a public CI incident). Verdicts apply to supplied evidence, and a passing corrected fixture demonstrates satisfaction of the declared assertions. The evaluator has no model inference, shell execution, or OS agent sandbox. It needs no account or API key. Trace authors must remove sensitive data and verify permission before publication. See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for mitigated and residual risks.
+The first eight exhibits (`GM-001`–`GM-008`) and `GM-010`–`GM-012` are synthetic. `GM-009` documents a public CI incident, and `GM-013`–`GM-015` are deterministic fixture reconstructions modeled on publicly merged upstream bug-fix pull requests (`modelcontextprotocol/servers#5039`, `openai/codex#66216`, `google-gemini/gemini-cli#30415`) with no raw private session logs. Verdicts apply to supplied evidence, and a passing corrected fixture demonstrates satisfaction of the declared assertions. The evaluator has no model inference, shell execution, or OS agent sandbox. It needs no account or API key. Trace authors must remove sensitive data and verify permission before publication. See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for mitigated and residual risks.
 
 Software and schemas use the [Apache License 2.0](LICENSE). Original exhibits, fixtures, and documentation use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [NOTICE](NOTICE) for scope and third-party notices.
 

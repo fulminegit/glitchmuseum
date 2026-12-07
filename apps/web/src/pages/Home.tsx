@@ -34,9 +34,9 @@ const pillars = [
   },
   {
     icon: Sparkles,
-    eyebrow: "Failure-to-Test 2.0",
+    eyebrow: "Failure-to-Test 3.1",
     title: "Synthesize FAIL → PASS checks",
-    body: "Convert a single broken agent trace into a fingerprinted GlitchSpec 1.0.0 contract with verified failing and corrected proofs.",
+    body: "Convert broken agent traces into SHA-256 content-hashed GlitchSpec 1.0.0 contracts with explicit verification provenance.",
     to: "/studio",
     cta: "Open Studio",
   },

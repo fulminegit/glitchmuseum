@@ -2,7 +2,9 @@ import { useState } from "react";
 import {
   benchmarkCatalog,
   runIndependentBenchmark,
+  runVersionedEvalCorpusV1,
   type IndependentBenchmarkReport,
+  type VersionedEvalCorpusReport,
 } from "glitchmuseum-core";
 import { bundles } from "../lib/catalog";
 import { downloadJson } from "../lib/download";
@@ -10,6 +12,7 @@ import { downloadJson } from "../lib/download";
 export default function Benchmark() {
   const [results, setResults] = useState<ReturnType<typeof benchmarkCatalog>>();
   const [independent, setIndependent] = useState<IndependentBenchmarkReport>();
+  const [corpus, setCorpus] = useState<VersionedEvalCorpusReport>();
   const detected = results?.filter((result) => result.detected).length ?? 0;
 
   return (
@@ -17,9 +20,9 @@ export default function Benchmark() {
       <h1>Benchmark Lab</h1>
       <p className="page-intro">
         Verify deterministic detection across all catalog pairs and evaluate the
-        offline anomaly engine against an independent 26-case held-out corpus
-        (including hard negatives, ambiguous abstentions, and adversarial
-        zero-LLM limits).
+        offline anomaly engine against our versioned 100-case internal corpus
+        (6 frozen splits, explicitly author-constructed—not third-party
+        validation) and the 26-case scalability suite.
       </p>
       <p>
         Each catalog fixture is warmed up once and measured seven times. All
@@ -34,9 +37,15 @@ export default function Benchmark() {
         </button>
         <button
           className="button subtle"
+          onClick={() => setCorpus(runVersionedEvalCorpusV1())}
+        >
+          Run 100-case corpus (v1.0.0)
+        </button>
+        <button
+          className="button subtle"
           onClick={() => setIndependent(runIndependentBenchmark())}
         >
-          Run independent benchmark (26 cases)
+          Run 26-case scalability suite
         </button>
       </div>
 
@@ -89,12 +98,110 @@ export default function Benchmark() {
         </section>
       )}
 
+      {corpus && (
+        <section
+          className="detail-section"
+          aria-label="Versioned 100-case evaluation corpus"
+        >
+          <h2>
+            Versioned Internal Evaluation Corpus v{corpus.corpusVersion} (
+            {corpus.totalCases} cases)
+          </h2>
+          <p className="muted-note">{corpus.authorshipNotice}</p>
+          <div className="kpi-grid">
+            <div className="kpi-card">
+              <span>Precision</span>
+              <strong className="pass">
+                {corpus.overall.precision.toFixed(3)}
+              </strong>
+            </div>
+            <div className="kpi-card">
+              <span>Strict Recall</span>
+              <strong>{corpus.overall.recall.toFixed(3)}</strong>
+            </div>
+            <div className="kpi-card">
+              <span>Specificity / F1</span>
+              <strong>
+                {corpus.overall.specificity.toFixed(3)} /{" "}
+                {corpus.overall.f1.toFixed(3)}
+              </strong>
+            </div>
+            <div className="kpi-card">
+              <span>FP / FN / Amb. Abstain</span>
+              <strong>
+                {corpus.overall.fp} / {corpus.overall.fn} /{" "}
+                {Math.round(corpus.overall.ambiguousAbstentionRate * 100)}%
+              </strong>
+            </div>
+          </div>
+
+          <div className="table-scroll">
+            <table className="workbench-table">
+              <caption>Results across 6 frozen evaluation splits</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Split</th>
+                  <th scope="col">Cases</th>
+                  <th scope="col">TP / FP / TN / FN</th>
+                  <th scope="col">Precision</th>
+                  <th scope="col">Recall</th>
+                </tr>
+              </thead>
+              <tbody>
+                {corpus.bySplit.map((s) => (
+                  <tr key={s.split}>
+                    <th scope="row">{s.split}</th>
+                    <td>{s.total}</td>
+                    <td>
+                      {s.tp} / {s.fp} / {s.tn} / {s.fn}
+                    </td>
+                    <td>{s.precision.toFixed(3)}</td>
+                    <td>{s.recall.toFixed(3)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {corpus.errorAnalysis.length > 0 && (
+            <>
+              <h3>
+                Documented Misses / Limits ({corpus.errorAnalysis.length})
+              </h3>
+              <ul className="finding-list">
+                {corpus.errorAnalysis.map((err) => (
+                  <li key={err.id}>
+                    <div className="finding-head">
+                      <strong>
+                        {err.id} ({err.split})
+                      </strong>
+                      <span className="pill">{err.outcome}</span>
+                    </div>
+                    <p>{err.title}</p>
+                    <small>{err.preDeclaredRationale}</small>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          <button
+            className="button subtle"
+            onClick={() =>
+              downloadJson("glitchmuseum-eval-corpus-v1.json", corpus)
+            }
+          >
+            Download 100-case corpus report JSON
+          </button>
+        </section>
+      )}
+
       {independent && (
         <section
           className="detail-section"
-          aria-label="Independent held-out benchmark"
+          aria-label="Internal 26-case scalability suite"
         >
-          <h2>Independent Held-Out Benchmark ({independent.totalCases} cases)</h2>
+          <h2>Internal 26-Case Suite & Scalability ({independent.totalCases} cases)</h2>
           <p>{independent.methodology}</p>
           <div className="kpi-grid">
             <div className="kpi-card">

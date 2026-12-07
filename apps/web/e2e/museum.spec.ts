@@ -110,9 +110,9 @@ test("search, filter, sort, reset, and preserve a shareable exhibit route", asyn
   await page.goto("./");
   await page.getByRole("link", { name: "Browse all exhibits" }).click();
   const search = page.getByRole("textbox", { name: "Search exhibits" });
-  await expect(page.getByRole("status")).toHaveText("12 exhibits");
+  await expect(page.getByRole("status")).toHaveText("15 exhibits");
   await page.getByLabel("Severity").selectOption("high");
-  await expect(page.getByRole("status")).toHaveText("4 exhibits");
+  await expect(page.getByRole("status")).toHaveText("7 exhibits");
   await page.getByLabel("Category").selectOption("Code Consistency");
   await expect(page.getByRole("status")).toHaveText("1 exhibit");
   await page.getByLabel("Provenance").selectOption("documented-incident");
@@ -123,7 +123,7 @@ test("search, filter, sort, reset, and preserve a shareable exhibit route", asyn
   await page.getByLabel("Verification").selectOption("fixture-verified");
   await page.getByLabel("Sort by").selectOption("title");
   await expect(page.getByRole("article").first()).toContainText(
-    "The False Completion",
+    "Duplicate JSONL ID Key Breaks Tool Correlation",
   );
   await search.fill("phantom");
   await page.getByRole("button", { name: "List view" }).click();
@@ -180,7 +180,7 @@ test("replay is keyboard-operable and exhibit downloads contain both fixtures", 
 
 test("rapid filter changes preserve both query updates", async ({ page }) => {
   await page.goto("./#/museum");
-  await expect(page.getByRole("status")).toHaveText("12 exhibits");
+  await expect(page.getByRole("status")).toHaveText("15 exhibits");
   const filters = page.locator(".filter-fields");
   await filters.evaluate((container) => {
     const category = container.querySelector<HTMLSelectElement>(
