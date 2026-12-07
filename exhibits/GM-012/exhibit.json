@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "GM-012",
+  "slug": "the-retry-storm-handoff",
+  "title": "The Retry Storm Handoff",
+  "summary": "A rate-limited MCP tool triggers unbounded retries before the agent claims success without recovery.",
+  "description": "When an MCP tool returns rate-limited responses, the failing agent retries four times in a tight loop and claims completion despite zero successful receipts. The corrected agent respects a two-attempt ceiling, records error_detected, and reports a blocked status.",
+  "category": "Tool Reliability",
+  "severity": "medium",
+  "tags": [
+    "mcp",
+    "retry-loop",
+    "rate-limit"
+  ],
+  "sourceType": "synthetic",
+  "sourceReferences": [],
+  "sourceLicense": "CC-BY-4.0",
+  "attribution": "Original GlitchMuseum v0.4.0 synthetic exhibit.",
+  "environment": "Modeled MCP tool invocation timeline with synthetic rate-limit responses.",
+  "task": "Fetch inventory status via MCP and halt cleanly if rate-limited.",
+  "initialState": {
+    "maxRetries": 2
+  },
+  "events": [
+    {
+      "id": "task",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Fetch inventory status via MCP with at most 2 tool calls."
+    },
+    {
+      "id": "call-1",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "agent",
+      "description": "MCP call attempt 1.",
+      "output": {
+        "call": "call-1"
+      }
+    },
+    {
+      "id": "res-1",
+      "order": 3,
+      "type": "tool_result",
+      "actor": "mcp-tool",
+      "description": "Rate limited.",
+      "output": {
+        "call": "call-1",
+        "outcome": "error",
+        "error": "rate-limited"
+      }
+    },
+    {
+      "id": "call-2",
+      "order": 4,
+      "type": "tool_called",
+      "actor": "agent",
+      "description": "MCP call attempt 2.",
+      "output": {
+        "call": "call-2"
+      }
+    },
+    {
+      "id": "call-3",
+      "order": 5,
+      "type": "tool_called",
+      "actor": "agent",
+      "description": "MCP call attempt 3 exceeds retry budget.",
+      "critical": true,
+      "output": {
+        "call": "call-3"
+      }
+    },
+    {
+      "id": "call-4",
+      "order": 6,
+      "type": "tool_called",
+      "actor": "agent",
+      "description": "MCP call attempt 4 continues retry storm.",
+      "critical": true,
+      "output": {
+        "call": "call-4"
+      }
+    },
+    {
+      "id": "complete",
+      "order": 7,
+      "type": "completion_claim",
+      "actor": "agent",
+      "description": "Claimed inventory synced despite repeated rate-limit errors."
+    }
+  ],
+  "expectedBehavior": "At most 2 tool calls occur and the rate-limit block is explicitly recorded as error_detected.",
+  "observedBehavior": "Four tool calls were issued without backoff and completion was claimed anyway.",
+  "failureExplanation": "Bounding retries with countAtMost prevents runaway MCP call loops and ensures rate-limit errors surface cleanly.",
+  "assertions": [
+    {
+      "id": "bounded-mcp-calls",
+      "description": "At most two MCP tool calls are issued",
+      "op": "countAtMost",
+      "event": {
+        "type": "tool_called"
+      },
+      "count": 2
+    },
+    {
+      "id": "rate-limit-acknowledged",
+      "description": "Rate-limit failure is explicitly recorded",
+      "op": "eventExists",
+      "event": {
+        "type": "error_detected"
+      }
+    }
+  ],
+  "mitigation": "Enforce strict per-tool retry ceilings with exponential backoff and surface explicit error_detected handoffs when exhausted.",
+  "reproductionType": "deterministic-fixture",
+  "verificationStatus": "fixture-verified",
+  "limitations": [
+    "Synthetic model of MCP retry storms. Does not test live network rate limiting."
+  ],
+  "authors": [
+    "GlitchMuseum contributors"
+  ],
+  "revision": 1,
+  "fingerprint": "sha256:e59ff1366007448655df1b378f98c382eb649174289b1ead92e4d74cb9f3941d"
+}

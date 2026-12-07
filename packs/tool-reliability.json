@@ -1,12 +1,18 @@
 {
   "schemaVersion": "1.0.0",
   "id": "tool-reliability",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Tool Reliability Pack",
-  "description": "Catch status claims that contradict the result returned by a tool.",
+  "description": "Catch status claims that contradict tool results, prompt-injected tool receipts, and unbounded MCP retry loops.",
   "exhibits": [
     {
       "id": "GM-005"
+    },
+    {
+      "id": "GM-010"
+    },
+    {
+      "id": "GM-012"
     }
   ]
 }
