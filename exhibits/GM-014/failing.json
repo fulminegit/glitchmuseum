@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "1.0.0",
+  "exhibitId": "GM-014",
+  "mode": "failing",
+  "initialState": {
+    "streamFormat": "codex-exec-jsonl"
+  },
+  "events": [
+    {
+      "id": "task-start",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Run web_search in exec JSONL mode and correlate start/completed items."
+    },
+    {
+      "id": "search-started",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "codex-exec",
+      "description": "Emitted item.started with exec item id item_1.",
+      "output": {
+        "call": "item_1",
+        "itemType": "web_search"
+      }
+    },
+    {
+      "id": "search-overwritten-id",
+      "order": 3,
+      "type": "tool_result",
+      "actor": "codex-exec",
+      "description": "Flattened JSON object emitted duplicate id key; JSON.parse overwrote item_1 with search call id ws_42.",
+      "critical": true,
+      "output": {
+        "call": "ws_42",
+        "outcome": "ok",
+        "status": "partial",
+        "duplicateKeyOverwritten": true
+      }
+    }
+  ],
+  "finalState": {
+    "distinctCallIdPreserved": false,
+    "correlated": false
+  }
+}

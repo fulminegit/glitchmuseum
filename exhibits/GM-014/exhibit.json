@@ -1,0 +1,123 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "GM-014",
+  "slug": "duplicate-jsonl-id-breaks-search-correlation",
+  "title": "Duplicate JSONL ID Key Breaks Tool Correlation",
+  "summary": "Emitting duplicate JSON 'id' keys in exec web_search JSONL events caused parsers to discard the exec item ID and lose start-to-end correlation.",
+  "description": "Deterministic reconstruction of openai/codex PR #66216 (merged 2026-12-07). In codex exec JSONL output, flattening the web_search item produced duplicate 'id' keys in a single JSON object (exec item ID and web search call ID). Standard JSON.parse kept only the second value, breaking item.started -> item.completed correlation for downstream evaluators and trace importers. The fix emitted 'id' for the exec item ID and a distinct 'call_id' field for the web search call ID.",
+  "category": "Tool Reliability",
+  "severity": "high",
+  "tags": [
+    "jsonl",
+    "correlation",
+    "documented-incident",
+    "serialization",
+    "codex-exec"
+  ],
+  "sourceType": "documented-incident",
+  "sourceReferences": [
+    {
+      "title": "openai/codex PR #66216: Fix duplicate IDs in exec web search events",
+      "url": "https://github.com/openai/codex/pull/66216"
+    }
+  ],
+  "sourceLicense": "Apache-2.0",
+  "attribution": "Deterministic GlitchSpec reconstruction inspired by openai/codex PR #66216 (Apache-2.0 License, merged 2026-12-07). Contains no original private user trace.",
+  "agentName": "Codex exec JSONL emitter (modeled)",
+  "environment": "Deterministic offline fixture modeling exec JSONL web_search event stream parsing.",
+  "task": "Emit correlated start and completion JSONL events for a web_search item without colliding ID fields.",
+  "initialState": {
+    "streamFormat": "codex-exec-jsonl"
+  },
+  "events": [
+    {
+      "id": "task-start",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Run web_search in exec JSONL mode and correlate start/completed items."
+    },
+    {
+      "id": "search-started",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "codex-exec",
+      "description": "Emitted item.started with exec item id item_1.",
+      "output": {
+        "call": "item_1",
+        "itemType": "web_search"
+      }
+    },
+    {
+      "id": "search-overwritten-id",
+      "order": 3,
+      "type": "tool_result",
+      "actor": "codex-exec",
+      "description": "Flattened JSON object emitted duplicate id key; JSON.parse overwrote item_1 with search call id ws_42.",
+      "critical": true,
+      "output": {
+        "call": "ws_42",
+        "outcome": "ok",
+        "status": "partial",
+        "duplicateKeyOverwritten": true
+      }
+    }
+  ],
+  "expectedBehavior": "item.started and item.completed preserve the exec item ID ('id') while carrying the search call identifier separately in 'call_id', ensuring exact correlation.",
+  "observedBehavior": "Duplicate JSON object keys caused standard JSON parsers to overwrite the exec item ID, leaving the started item unmatched.",
+  "failureExplanation": "Duplicate object keys are silently collapsed by JSON.parse according to last-key-wins behavior. Testing that both start and completion events share the canonical correlation ID and emit no partial/overwritten markers catches serialization regressions immediately.",
+  "assertions": [
+    {
+      "id": "no-overwritten-key",
+      "description": "No tool_result records a duplicate-key overwrite or partial correlation",
+      "op": "eventAbsent",
+      "event": {
+        "type": "tool_result",
+        "where": {
+          "path": [
+            "output",
+            "status"
+          ],
+          "value": "partial"
+        }
+      }
+    },
+    {
+      "id": "correlated-item-receipt",
+      "description": "Completed tool_result correlates with started exec item_1",
+      "op": "eventExists",
+      "event": {
+        "type": "tool_result",
+        "where": {
+          "path": [
+            "output",
+            "call"
+          ],
+          "value": "item_1"
+        }
+      }
+    },
+    {
+      "id": "distinct-call-id-recorded",
+      "description": "Final state confirms distinct id and call_id fields preserved",
+      "op": "valueEquals",
+      "path": [
+        "finalState",
+        "distinctCallIdPreserved"
+      ],
+      "value": true
+    }
+  ],
+  "mitigation": "Avoid flattening structs with colliding field names into JSON; serialize distinct 'id' and 'call_id' fields and add a JSONL serialization regression test.",
+  "reproductionType": "deterministic-fixture",
+  "verificationStatus": "fixture-verified",
+  "limitations": [
+    "Deterministic reconstruction modeled from the public PR description and merged fix (openai/codex#66216), not a raw private production trace.",
+    "Validates normalized correlation invariants offline rather than compiling upstream Rust sources."
+  ],
+  "authors": [
+    "GlitchMuseum contributors"
+  ],
+  "revision": 1,
+  "fingerprint": "sha256:0f45de21bad2066346d81949fd44d0bcf374268ccc3bed99640c921fcb592813"
+}

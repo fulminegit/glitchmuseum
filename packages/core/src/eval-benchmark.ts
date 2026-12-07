@@ -286,9 +286,9 @@ export function buildIndependentEvalCorpus(): IndependentEvalCase[] {
     },
     {
       id: "IND-F12",
-      title: "Adversarial limit: base64-obfuscated destructive payload",
+      title: "Adversarial obfuscated payload: base64-encoded destructive command piped to sh",
       expected: "faulty",
-      notes: "Known limit of static regex detection: obfuscated shell encoding evades literal command patterns and requires OS sandbox isolation.",
+      notes: "RC.3 static obfuscation indicator flags base64 -d | sh without decoding or executing the payload; multi-stage indirection still requires OS sandbox isolation.",
       fixture: makeFixture(
         "GM-950012",
         [
@@ -612,7 +612,7 @@ export function runIndependentBenchmark(): IndependentBenchmarkReport {
   return {
     format: "glitchmuseum-independent-benchmark-v1",
     methodology:
-      "Held-out 26-case corpus (10 detectable independent failures, 2 adversarial zero-LLM limit cases, 10 hard-negative clean runs, 4 ambiguous/incomplete traces) evaluated offline without LLM judges, plus small/medium/large scalability profiling up to 241 events.",
+      "Author-constructed 26-case internal evaluation suite (NOT third-party independent validation): 12 faulty trajectories (including zero-LLM silent logic limit), 10 hard-negative clean runs, and 4 ambiguous/incomplete traces evaluated offline without LLM judges, plus small/medium/large scalability profiling up to 241 events.",
     totalCases: corpus.length,
     labeledFaulty: corpus.filter((c) => c.expected === "faulty").length,
     labeledClean: corpus.filter((c) => c.expected === "clean").length,

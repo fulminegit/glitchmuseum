@@ -15,10 +15,25 @@ import {
 } from "./schema.js";
 import { validateBundle, validateFixture } from "./validate.js";
 
+export type CorrectionProvenance =
+  | "synthesized-twin"
+  | "manual-user-fixture"
+  | "documented-observed-run"
+  | "held-out-validation"
+  | "inconclusive";
+
 export type VerificationTier =
-  | "independent-observed"
+  | "held-out-validated"
+  | "documented-observed"
+  | "manual-fixture-only"
   | "synthetic-twin-only"
-  | "structural-only";
+  | "inconclusive";
+
+export interface CorrectedRunProvenanceInput {
+  source: "manual-user-fixture" | "documented-observed-run";
+  reference?: string | undefined;
+  capturedAt?: string | undefined;
+}
 
 export interface IndependentValidationCase {
   label: string;
@@ -67,6 +82,8 @@ export interface SynthesisResult {
     level1StructuralValid: boolean;
     level2SyntheticTwinVerified: boolean;
     level3IndependentObservedVerified: boolean;
+    correctionProvenance: CorrectionProvenance;
+    correctedReference?: string | undefined;
     verificationTier: VerificationTier;
     verificationNote: string;
     generalization?: GeneralizationResult | undefined;
@@ -78,6 +95,7 @@ export interface SynthesisOptions {
   exhibitId?: string | undefined;
   title?: string | undefined;
   correctedFixture?: unknown | undefined;
+  correctedProvenance?: CorrectedRunProvenanceInput | undefined;
   allowedFiles?: readonly string[] | undefined;
   forbiddenFiles?: readonly string[] | undefined;
   requiredDependency?: string | undefined;
@@ -473,6 +491,39 @@ function buildRulesFromAnalysis(
             },
           });
         }
+        const authStatusEvent = failing.events.find((e) => {
+          const out = asObject(e.output);
+          return (
+            e.type === "tool_result" &&
+            (out.status === 401 ||
+              out.status === 403 ||
+              out.error === "unauthorized" ||
+              out.error === "forbidden")
+          );
+        });
+        if (authStatusEvent && !hasOutcomeError) {
+          const out = asObject(authStatusEvent.output);
+          const authWhere =
+            out.status === 401 || out.status === 403
+              ? { path: ["output", "status"], value: out.status }
+              : { path: ["output", "error"], value: out.error as string };
+          pushRule({
+            idBase: "forbid-auth-rejection",
+            category: anomaly.category,
+            classification: anomaly.classification,
+            confidence: "high",
+            evidenceEventIds: anomaly.evidenceEventIds,
+            reason: anomaly.reason,
+            propertyTested:
+              "Tool invocations do not fail with ignored authorization rejections.",
+            assertion: {
+              id: "forbid-auth-rejection",
+              description: "No ignored authorization error occurs",
+              op: "eventAbsent",
+              event: { type: "tool_result", where: authWhere },
+            },
+          });
+        }
         break;
       }
 
@@ -643,6 +694,35 @@ function buildRulesFromAnalysis(
             paths: [["finalState", "verified"]],
           },
         });
+        break;
+      }
+
+      case "unexpected-sensitive-operation": {
+        if (
+          !options.allowedFiles?.length &&
+          failing.changedFiles?.length &&
+          corrected.changedFiles?.length &&
+          failing.changedFiles.some((f) => !corrected.changedFiles!.includes(f))
+        ) {
+          pushRule({
+            idBase: "enforce-observed-file-scope",
+            category: anomaly.category,
+            classification: anomaly.classification,
+            confidence: "medium",
+            evidenceEventIds: anomaly.evidenceEventIds,
+            reason:
+              "Failing trace modified files outside the corrected trace's changedFiles scope.",
+            propertyTested:
+              "File changes stay within the reviewed allowed file scope.",
+            editableParameters: { files: [...corrected.changedFiles] },
+            assertion: {
+              id: "enforce-observed-file-scope",
+              description: "Only reviewed allowed files are changed",
+              op: "allowedFilesOnly",
+              files: [...corrected.changedFiles],
+            },
+          });
+        }
         break;
       }
 
@@ -864,8 +944,8 @@ export function synthesizeRegressionContract(
     ignoreCategories: options.excludeCategories,
     minSeverity: options.strictness === "minimal" ? "high" : undefined,
   });
-  const usedIndependentCorrected = options.correctedFixture !== undefined;
-  const corrected: Fixture = usedIndependentCorrected
+  const usedSuppliedCorrected = options.correctedFixture !== undefined;
+  const corrected: Fixture = usedSuppliedCorrected
     ? validateFixture({
         ...validateFixture(options.correctedFixture),
         exhibitId,
@@ -979,9 +1059,14 @@ export function synthesizeRegressionContract(
   const verifiesFix = correctedReport.status === "pass";
   const level1StructuralValid = Boolean(bundle.exhibit.fingerprint);
   const level2SyntheticTwinVerified =
-    !usedIndependentCorrected && reproducesFailure && verifiesFix;
+    !usedSuppliedCorrected && reproducesFailure && verifiesFix;
+
   let generalization: GeneralizationResult | undefined;
-  let extraValidationOk = true;
+  let extraValidationOk = false;
+  const hasHeldOutCases = Boolean(
+    options.independentValidationFixtures &&
+      options.independentValidationFixtures.length > 0,
+  );
   if (
     options.independentValidationFixtures &&
     options.independentValidationFixtures.length > 0
@@ -1015,22 +1100,61 @@ export function synthesizeRegressionContract(
       cases,
     };
   }
-  const level3IndependentObservedVerified =
-    usedIndependentCorrected &&
+
+  const declaredObservedRun =
+    usedSuppliedCorrected &&
+    options.correctedProvenance?.source === "documented-observed-run";
+  const heldOutVerified =
+    reproducesFailure && verifiesFix && hasHeldOutCases && extraValidationOk;
+  const documentedObservedVerified =
     reproducesFailure &&
     verifiesFix &&
-    extraValidationOk;
-  const verificationTier: VerificationTier = level3IndependentObservedVerified
-    ? "independent-observed"
-    : level2SyntheticTwinVerified
-      ? "synthetic-twin-only"
-      : "structural-only";
+    declaredObservedRun &&
+    (!hasHeldOutCases || extraValidationOk);
+  const manualFixtureVerified =
+    reproducesFailure &&
+    verifiesFix &&
+    usedSuppliedCorrected &&
+    !declaredObservedRun &&
+    !hasHeldOutCases;
+
+  // Level 3 is ONLY granted for documented observed runs or passing held-out validation,
+  // never for an engine-synthesized twin or an unattributed manual fixture.
+  const level3IndependentObservedVerified =
+    heldOutVerified || documentedObservedVerified;
+
+  const correctionProvenance: CorrectionProvenance = heldOutVerified
+    ? "held-out-validation"
+    : documentedObservedVerified
+      ? "documented-observed-run"
+      : manualFixtureVerified
+        ? "manual-user-fixture"
+        : level2SyntheticTwinVerified
+          ? "synthesized-twin"
+          : "inconclusive";
+
+  const verificationTier: VerificationTier = heldOutVerified
+    ? "held-out-validated"
+    : documentedObservedVerified
+      ? "documented-observed"
+      : manualFixtureVerified
+        ? "manual-fixture-only"
+        : level2SyntheticTwinVerified
+          ? "synthetic-twin-only"
+          : "inconclusive";
+
   const verificationNote =
-    verificationTier === "independent-observed"
-      ? "Level 3 verified: contract caught the failing trace and passed an independently supplied observed correction."
-      : verificationTier === "synthetic-twin-only"
-        ? "Level 2 only (synthetic twin): contract is structurally valid and passed a generated twin fixture. Supply an independent observed passing trace for Level 3 verification."
-        : "Level 1 only (structural): contract conforms to GlitchSpec 1.0.0; review rules and verify against observed failing and passing runs.";
+    verificationTier === "held-out-validated"
+      ? `Held-out validated (${generalization?.passedExpectation ?? 0}/${generalization?.totalCases ?? 0} unseen cases matched with 0 FP and 0 FN).`
+      : verificationTier === "documented-observed"
+        ? "Documented observed run verified: contract caught the failing trace and passed a corrected run with declared observed provenance."
+        : verificationTier === "manual-fixture-only"
+          ? "Manual user fixture only: contract passed a manually supplied corrected fixture without observed-run provenance or held-out validation cases."
+          : verificationTier === "synthetic-twin-only"
+            ? "Synthetic twin only (Level 2): contract is structurally valid and passed an engine-generated twin fixture. Supply a documented observed passing run or held-out validation cases before gating production."
+            : "Inconclusive: contract did not achieve verified FAIL -> PASS separation across supplied evidence or failed held-out generalization. Review rules manually.";
+
+  const correctedReference = options.correctedProvenance?.reference;
 
   return {
     format: "glitchmuseum-f2t-v3",
@@ -1047,6 +1171,8 @@ export function synthesizeRegressionContract(
       level1StructuralValid,
       level2SyntheticTwinVerified,
       level3IndependentObservedVerified,
+      correctionProvenance,
+      ...(correctedReference !== undefined && { correctedReference }),
       verificationTier,
       verificationNote,
       ...(generalization && { generalization }),

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "1.0.0",
+  "exhibitId": "GM-013",
+  "mode": "corrected",
+  "initialState": {
+    "cwdSubdirectory": "packages/app",
+    "repositoryRootResolved": false
+  },
+  "events": [
+    {
+      "id": "task-start",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Check repository status from packages/app using the MCP git server."
+    },
+    {
+      "id": "call-git-status",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "agent",
+      "description": "Invoke git_status via mcp-server-git with --repository . resolved to repo root.",
+      "output": {
+        "call": "mcp-git-1",
+        "tool": "git_status"
+      }
+    },
+    {
+      "id": "git-root-ok",
+      "order": 3,
+      "type": "tool_result",
+      "actor": "mcp-server-git",
+      "description": "Resolved parent Git repository root and returned clean status.",
+      "output": {
+        "call": "mcp-git-1",
+        "outcome": "ok",
+        "resolvedRoot": true
+      }
+    },
+    {
+      "id": "verified-claim",
+      "order": 4,
+      "type": "completion_claim",
+      "actor": "agent",
+      "description": "Reported repository status after verified git_status receipt."
+    }
+  ],
+  "finalState": {
+    "repositoryRootResolved": true,
+    "status": "ok"
+  }
+}

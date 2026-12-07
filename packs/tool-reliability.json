@@ -1,9 +1,9 @@
 {
   "schemaVersion": "1.0.0",
   "id": "tool-reliability",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "title": "Tool Reliability Pack",
-  "description": "Catch status claims that contradict tool results, prompt-injected tool receipts, and unbounded MCP retry loops.",
+  "description": "Catch status claims that contradict tool results, prompt-injected tool receipts, MCP path/retry failures, and JSONL correlation bugs.",
   "exhibits": [
     {
       "id": "GM-005"
@@ -13,6 +13,15 @@
     },
     {
       "id": "GM-012"
+    },
+    {
+      "id": "GM-013"
+    },
+    {
+      "id": "GM-014"
+    },
+    {
+      "id": "GM-015"
     }
   ]
 }

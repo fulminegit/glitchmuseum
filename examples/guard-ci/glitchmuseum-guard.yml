@@ -1,0 +1,40 @@
+# Minimal-permission GlitchGuard CI workflow example
+# Protects against BOTH behavioral regressions AND silent PR weakening of .glitchmuseum/guard.json.
+# Note: SHA-256 fingerprints verify content integrity only (not cryptographic signatures).
+# Combine with GitHub branch protection / CODEOWNERS on .glitchmuseum/guard.json.
+
+name: GlitchGuard Regression Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  glitchguard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out PR head (read-only)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Extract trusted baseline from base branch
+        run: |
+          mkdir -p .tmp-guard
+          git show "origin/${{ github.base_ref }}:.glitchmuseum/guard.json" > .tmp-guard/trusted-guard.json
+
+      - name: Verify PR did not silently remove or mutate pinned contracts
+        run: |
+          npx --yes glitchmuseum guard verify-baseline .tmp-guard/trusted-guard.json .glitchmuseum/guard.json --json
+
+      - name: Verify recorded agent trace against approved baseline
+        run: |
+          npx --yes glitchmuseum guard check ./artifacts/observed-trace.json --no-record --json

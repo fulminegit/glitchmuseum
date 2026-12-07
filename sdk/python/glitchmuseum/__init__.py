@@ -71,11 +71,14 @@ class GlitchMuseum:
         failing: dict[str, Any],
         *,
         corrected: dict[str, Any] | None = None,
+        corrected_provenance: dict[str, Any] | None = None,
         exhibit_id: str | None = None,
     ) -> dict[str, Any]:
         fields: dict[str, Any] = {"failing": failing}
         if corrected is not None:
             fields["corrected"] = corrected
+        if corrected_provenance is not None:
+            fields["correctedProvenance"] = corrected_provenance
         if exhibit_id is not None:
             fields["exhibitId"] = exhibit_id
         return self._exchange("synthesize", **fields)
@@ -92,5 +95,15 @@ class GlitchMuseum:
     ) -> dict[str, Any]:
         return self._exchange("guard_check", contracts=contracts, fixture=fixture)
 
+    def guard_verify_baseline(
+        self, trusted: list[dict[str, Any]], proposed: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        return self._exchange(
+            "guard_verify_baseline", trusted=trusted, proposed=proposed
+        )
+
     def independent_benchmark(self) -> dict[str, Any]:
         return self._exchange("independent_benchmark")
+
+    def eval_corpus(self) -> dict[str, Any]:
+        return self._exchange("eval_corpus")

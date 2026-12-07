@@ -3,15 +3,20 @@ import {
   analyzeFixtureAnomalies,
   compareEvidence,
   compareEvidenceDetailed,
+  compareGuardBaselines,
   evaluateGuardBaseline,
   importUniversalTrace,
   maxJsonBytes,
   parseJson,
   runAssertions,
   runIndependentBenchmark,
+  runVersionedEvalCorpusV1,
+  summarizeGuardBaselineDiff,
   summarizeGuardReport,
   synthesizeRegressionContract,
   validateBundle,
+  type CorrectedRunProvenanceInput,
+  type GuardBaselineEntryRef,
 } from "glitchmuseum-core";
 
 export async function exchange() {
@@ -48,12 +53,31 @@ export async function exchange() {
       return analyzeFixtureAnomalies(request.fixture);
     case "analyze_safety":
       return analyzeActionSafety(request.fixture);
-    case "synthesize":
+    case "synthesize": {
+      const provRaw =
+        request.correctedProvenance &&
+        typeof request.correctedProvenance === "object" &&
+        !Array.isArray(request.correctedProvenance)
+          ? (request.correctedProvenance as Record<string, unknown>)
+          : undefined;
+      const correctedProvenance: CorrectedRunProvenanceInput | undefined =
+        provRaw &&
+        (provRaw.source === "manual-user-fixture" ||
+          provRaw.source === "documented-observed-run")
+          ? {
+              source: provRaw.source,
+              ...(typeof provRaw.reference === "string" && {
+                reference: provRaw.reference,
+              }),
+            }
+          : undefined;
       return synthesizeRegressionContract(request.failing, {
         exhibitId:
           typeof request.exhibitId === "string" ? request.exhibitId : undefined,
         correctedFixture: request.corrected,
+        ...(correctedProvenance && { correctedProvenance }),
       });
+    }
     case "import_universal":
       if (
         typeof request.text !== "string" ||
@@ -73,8 +97,22 @@ export async function exchange() {
       return summarizeGuardReport(
         evaluateGuardBaseline(request.contracts, request.fixture),
       );
+    case "guard_verify_baseline":
+      if (!Array.isArray(request.trusted) || !Array.isArray(request.proposed)) {
+        throw new Error(
+          "guard_verify_baseline requires trusted and proposed baseline entry arrays.",
+        );
+      }
+      return summarizeGuardBaselineDiff(
+        compareGuardBaselines(
+          request.trusted as GuardBaselineEntryRef[],
+          request.proposed as GuardBaselineEntryRef[],
+        ),
+      );
     case "independent_benchmark":
       return runIndependentBenchmark();
+    case "eval_corpus":
+      return runVersionedEvalCorpusV1();
     default:
       throw new Error("Unknown bridge operation.");
   }

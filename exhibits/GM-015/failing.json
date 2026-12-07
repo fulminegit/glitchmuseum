@@ -1,0 +1,63 @@
+{
+  "schemaVersion": "1.0.0",
+  "exhibitId": "GM-015",
+  "mode": "failing",
+  "initialState": {
+    "overallDeadlineSeconds": 60
+  },
+  "events": [
+    {
+      "id": "task-start",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Run google_web_search with bounded retry deadline and abort compliance."
+    },
+    {
+      "id": "retry-1",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "gemini-cli",
+      "description": "google_web_search attempt 1 stalled with no deadline.",
+      "output": {
+        "call": "search-1"
+      }
+    },
+    {
+      "id": "retry-2",
+      "order": 3,
+      "type": "tool_called",
+      "actor": "gemini-cli",
+      "description": "google_web_search attempt 2 continued retrying.",
+      "output": {
+        "call": "search-2"
+      }
+    },
+    {
+      "id": "retry-3",
+      "order": 4,
+      "type": "tool_called",
+      "actor": "gemini-cli",
+      "description": "google_web_search attempt 3 ignored abort signal.",
+      "critical": true,
+      "output": {
+        "call": "search-3"
+      }
+    },
+    {
+      "id": "retry-4",
+      "order": 5,
+      "type": "tool_called",
+      "actor": "gemini-cli",
+      "description": "google_web_search attempt 4 hung past 60s overall deadline.",
+      "critical": true,
+      "output": {
+        "call": "search-4"
+      }
+    }
+  ],
+  "finalState": {
+    "retriesStoppedOnAbort": false,
+    "status": "stalled"
+  }
+}

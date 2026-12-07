@@ -186,22 +186,30 @@ serveStdio(() => {
       inputSchema: z.strictObject({
         failing: jsonText,
         corrected: jsonText.optional(),
+        correctedProvenance: z
+          .enum(["manual-user-fixture", "documented-observed-run"])
+          .optional(),
         exhibitId: z.string().regex(/^GM-[0-9]{3,8}$/).optional(),
       }),
       annotations,
     },
-    async ({ failing, corrected, exhibitId }) =>
+    async ({ failing, corrected, correctedProvenance, exhibitId }) =>
       checked(() => {
         const synth = synthesizeRegressionContract(parseJson(failing), {
           exhibitId,
           correctedFixture: corrected ? parseJson(corrected) : undefined,
+          ...(correctedProvenance && {
+            correctedProvenance: { source: correctedProvenance },
+          }),
         });
         return {
           format: synth.format,
           exhibitId: synth.exhibitId,
           ruleCount: synth.rules.length,
           proofValid: synth.verification.proofValid,
+          correctionProvenance: synth.verification.correctionProvenance,
           verificationTier: synth.verification.verificationTier,
+          verificationNote: synth.verification.verificationNote,
           level1StructuralValid: synth.verification.level1StructuralValid,
           level2SyntheticTwinVerified: synth.verification.level2SyntheticTwinVerified,
           level3IndependentObservedVerified:

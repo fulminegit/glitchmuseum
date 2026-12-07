@@ -1,11 +1,13 @@
-import { access, mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import {
+  compareGuardBaselines,
   evaluateGuardBaseline,
   fingerprintBundle,
   importUniversalTrace,
   maxJsonBytes,
   parseJson,
+  summarizeGuardBaselineDiff,
   summarizeGuardReport,
   validateBundle,
   validateFixture,
@@ -53,9 +55,107 @@ async function guardPaths() {
 
 async function writeAtomic(dir: string, targetPath: string, content: string) {
   await mkdir(dir, { recursive: true });
-  const tempPath = `${targetPath}.tmp.${process.pid}.${Date.now()}`;
-  await writeFile(tempPath, content, "utf8");
-  await rename(tempPath, targetPath);
+  const suffix = `${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`;
+  const tempPath = `${targetPath}.tmp.${suffix}`;
+  try {
+    await writeFile(tempPath, content, "utf8");
+    await rename(tempPath, targetPath);
+  } catch (err) {
+    await rm(tempPath, { force: true }).catch(() => undefined);
+    throw err;
+  }
+}
+
+function validateGuardConfig(parsed: unknown, label: string): GuardConfig {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`Invalid GlitchGuard baseline config (${label}): expected JSON object.`);
+  }
+  const obj = parsed as Partial<GuardConfig>;
+  if (obj.version !== "1.0.0") {
+    throw new Error(
+      `Unsupported GlitchGuard baseline version in ${label}: expected "1.0.0".`,
+    );
+  }
+  if (!Array.isArray(obj.contracts)) {
+    throw new Error(`Invalid GlitchGuard baseline config (${label}): missing contracts array.`);
+  }
+  const seenIds = new Set<string>();
+  const seenFingerprints = new Set<string>();
+  const normalized: GuardBaselineEntry[] = [];
+  for (const item of obj.contracts) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error(`Corrupted contract entry in GlitchGuard baseline (${label}).`);
+    }
+    const entry = item as Partial<GuardBaselineEntry>;
+    if (
+      typeof entry.exhibitId !== "string" ||
+      !/^GM-[0-9]{3,8}$/.test(entry.exhibitId)
+    ) {
+      throw new Error(`Invalid exhibitId in GlitchGuard baseline (${label}).`);
+    }
+    if (
+      typeof entry.fingerprint !== "string" ||
+      !/^sha256:[0-9a-f]{64}$/.test(entry.fingerprint)
+    ) {
+      throw new Error(
+        `Invalid SHA-256 fingerprint for ${entry.exhibitId} in GlitchGuard baseline (${label}).`,
+      );
+    }
+    if (
+      typeof entry.contractPath !== "string" ||
+      !entry.contractPath.startsWith(`${gmDirName}/${contractsSubdir}/`) ||
+      entry.contractPath.includes("..")
+    ) {
+      throw new Error(
+        `Contract path for ${entry.exhibitId} in ${label} must stay inside ${gmDirName}/${contractsSubdir}/.`,
+      );
+    }
+    if (seenIds.has(entry.exhibitId)) {
+      throw new Error(
+        `Duplicate exhibitId "${entry.exhibitId}" in GlitchGuard baseline (${label}).`,
+      );
+    }
+    if (seenFingerprints.has(entry.fingerprint)) {
+      throw new Error(
+        `Duplicate contract fingerprint in GlitchGuard baseline (${label}).`,
+      );
+    }
+    seenIds.add(entry.exhibitId);
+    seenFingerprints.add(entry.fingerprint);
+    normalized.push({
+      exhibitId: entry.exhibitId,
+      revision:
+        typeof entry.revision === "number" && entry.revision >= 1
+          ? Math.floor(entry.revision)
+          : 1,
+      fingerprint: entry.fingerprint,
+      contractPath: entry.contractPath,
+      addedAt:
+        typeof entry.addedAt === "string"
+          ? entry.addedAt
+          : new Date().toISOString(),
+    });
+  }
+  return {
+    version: "1.0.0",
+    contracts: normalized,
+    maxHistory:
+      typeof obj.maxHistory === "number" && obj.maxHistory > 0
+        ? Math.min(200, Math.floor(obj.maxHistory))
+        : 100,
+  };
+}
+
+async function readGuardConfig(configPath: string): Promise<GuardConfig | null> {
+  let raw: string;
+  try {
+    raw = await readFile(configPath, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+  const parsed = parseJson(raw);
+  return validateGuardConfig(parsed, ".glitchmuseum/guard.json");
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -64,24 +164,6 @@ async function exists(path: string): Promise<boolean> {
     return true;
   } catch {
     return false;
-  }
-}
-
-async function readGuardConfig(configPath: string): Promise<GuardConfig | null> {
-  try {
-    const raw = await readFile(configPath, "utf8");
-    const parsed = parseJson(raw) as Partial<GuardConfig>;
-    if (!Array.isArray(parsed.contracts)) return null;
-    return {
-      version: "1.0.0",
-      contracts: parsed.contracts,
-      maxHistory:
-        typeof parsed.maxHistory === "number" && parsed.maxHistory > 0
-          ? Math.min(200, Math.floor(parsed.maxHistory))
-          : 100,
-    };
-  } catch {
-    return null;
   }
 }
 
@@ -166,7 +248,8 @@ export async function guardAddContract(bundleArg: string) {
   );
 
   const withoutDuplicate = existingConfig.contracts.filter(
-    (entry) => entry.fingerprint !== fp,
+    (entry) =>
+      entry.fingerprint !== fp && entry.exhibitId !== bundle.exhibit.id,
   );
   withoutDuplicate.push({
     exhibitId: bundle.exhibit.id,
@@ -261,6 +344,23 @@ export async function guardCheck(
   return {
     result,
     safeReport: summarizeGuardReport(result),
+  };
+}
+
+export async function guardVerifyBaseline(
+  trustedConfigArg: string,
+  proposedConfigArg: string,
+) {
+  const [trustedRaw, proposedRaw] = await Promise.all([
+    readLocalJson(trustedConfigArg),
+    readLocalJson(proposedConfigArg),
+  ]);
+  const trusted = validateGuardConfig(trustedRaw, trustedConfigArg);
+  const proposed = validateGuardConfig(proposedRaw, proposedConfigArg);
+  const diff = compareGuardBaselines(trusted.contracts, proposed.contracts);
+  return {
+    diff,
+    safeReport: summarizeGuardBaselineDiff(diff),
   };
 }
 

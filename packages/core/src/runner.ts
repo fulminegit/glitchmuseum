@@ -1,4 +1,5 @@
 import { runAssertions, type Report } from "./evaluate.js";
+import { digestJson } from "./fingerprint.js";
 import { analyzeFixtureAnomalies, type SentinelAnalysis } from "./sentinel.js";
 import { schemaVersion, type Bundle, type Event, type Fixture } from "./schema.js";
 import { validateBundle, validateFixture } from "./validate.js";
@@ -356,6 +357,30 @@ export interface ExternalRunAdapter {
   toObservedFixture(rawCapture: string, exhibitId: string): Fixture;
 }
 
+export interface ExternalRunMetadata {
+  agentVersion?: string | undefined;
+  modelName?: string | undefined;
+  exitCode?: number | null | undefined;
+  timedOut?: boolean | undefined;
+  durationMs?: number | undefined;
+  capturedAt?: string | undefined;
+}
+
+export interface ExternalRunManifest {
+  adapterId: string;
+  agentName: string;
+  agentVersion?: string | undefined;
+  modelName?: string | undefined;
+  isolation: ExternalRunAdapter["isolationDeclaration"];
+  provenance: "externally-captured-unverified-host";
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs?: number | undefined;
+  capturedAt?: string | undefined;
+  incomplete: boolean;
+  captureFingerprint: string;
+}
+
 export interface ExternalRunEvaluation {
   format: "glitchmuseum-external-run-v1";
   adapterId: string;
@@ -363,16 +388,22 @@ export interface ExternalRunEvaluation {
   isolation: ExternalRunAdapter["isolationDeclaration"];
   exhibitId: string;
   verdict: Report["status"];
+  manifest: ExternalRunManifest;
   report: Report;
   analysis: SentinelAnalysis;
   note: string;
 }
 
-/** Evaluates a trace captured externally via a documented ExternalRunAdapter. */
+/**
+ * Evaluates a trace captured externally via a documented ExternalRunAdapter.
+ * Post-hoc capture ingestion only — GlitchMuseum NEVER executes the external agent
+ * or validates the host container/VM isolation boundary.
+ */
 export function evaluateExternalRun(
   adapter: ExternalRunAdapter,
   rawCapture: string,
   bundleInput: unknown,
+  metadata: ExternalRunMetadata = {},
 ): ExternalRunEvaluation {
   const bundle = validateBundle(bundleInput);
   const fixture = validateFixture({
@@ -382,6 +413,35 @@ export function evaluateExternalRun(
   });
   const report = runAssertions(bundle, fixture);
   const analysis = analyzeFixtureAnomalies(fixture);
+  const lastEvent = fixture.events[fixture.events.length - 1];
+  const timedOut = Boolean(metadata.timedOut);
+  const incomplete =
+    timedOut ||
+    lastEvent?.type === "tool_called" ||
+    lastEvent?.type === "test_started" ||
+    (metadata.exitCode !== undefined &&
+      metadata.exitCode !== null &&
+      metadata.exitCode !== 0);
+  const manifest: ExternalRunManifest = {
+    adapterId: adapter.id,
+    agentName: adapter.agentName,
+    ...(metadata.agentVersion !== undefined && {
+      agentVersion: metadata.agentVersion,
+    }),
+    ...(metadata.modelName !== undefined && { modelName: metadata.modelName }),
+    isolation: adapter.isolationDeclaration,
+    provenance: "externally-captured-unverified-host",
+    exitCode: metadata.exitCode ?? null,
+    timedOut,
+    ...(metadata.durationMs !== undefined && {
+      durationMs: metadata.durationMs,
+    }),
+    ...(metadata.capturedAt !== undefined && {
+      capturedAt: metadata.capturedAt,
+    }),
+    incomplete,
+    captureFingerprint: digestJson(fixture),
+  };
   return {
     format: "glitchmuseum-external-run-v1",
     adapterId: adapter.id,
@@ -389,8 +449,9 @@ export function evaluateExternalRun(
     isolation: adapter.isolationDeclaration,
     exhibitId: bundle.exhibit.id,
     verdict: report.status,
+    manifest,
     report,
     analysis,
-    note: "Evaluated offline from externally supplied capture. GlitchMuseum did not invoke the agent or verify host isolation.",
+    note: "Post-hoc capture evaluation only. GlitchMuseum did not execute the external agent or verify host OS/container isolation.",
   };
 }

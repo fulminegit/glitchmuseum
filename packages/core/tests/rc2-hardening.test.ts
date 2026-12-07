@@ -121,7 +121,8 @@ describe("P1 Failure-to-Test Engine 3.0 (3-Tier Verification Honesty & Generaliz
         { label: "unseen-pass", expected: "pass", fixture: unseenValidPass },
       ],
     });
-    expect(synth.verification.verificationTier).toBe("independent-observed");
+    expect(synth.verification.verificationTier).toBe("held-out-validated");
+    expect(synth.verification.correctionProvenance).toBe("held-out-validation");
     expect(synth.verification.level3IndependentObservedVerified).toBe(true);
     expect(synth.verification.generalization?.falsePositives).toBe(0);
     expect(synth.verification.generalization?.falseNegatives).toBe(0);
@@ -286,8 +287,8 @@ describe("P1/P7 Independent 24-Case Held-Out Benchmark & Scalability", () => {
     expect(bench.labeledFaulty).toBe(12);
     expect(bench.labeledClean).toBe(10);
     expect(bench.labeledAmbiguous).toBe(4);
-    expect(bench.metrics.truePositives).toBe(10);
-    expect(bench.metrics.falseNegatives).toBe(2);
+    expect(bench.metrics.truePositives).toBe(11);
+    expect(bench.metrics.falseNegatives).toBe(1);
     expect(bench.metrics.falsePositives).toBe(0);
     expect(bench.metrics.abstentionsOnAmbiguous).toBe(4);
     expect(bench.scalability).toHaveLength(3);

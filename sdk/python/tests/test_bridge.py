@@ -24,8 +24,18 @@ class TestSharedEvaluator(unittest.TestCase):
         self.assertEqual(anomalies["status"], "anomalies-detected")
         safety = engine.analyze_safety(after)
         self.assertEqual(safety["status"], "clear")
-        synth = engine.synthesize(before, corrected=after)
+        synth = engine.synthesize(
+            before,
+            corrected=after,
+            corrected_provenance={
+                "source": "documented-observed-run",
+                "reference": "python-sdk-test",
+            },
+        )
         self.assertTrue(synth["verification"]["proofValid"])
+        self.assertEqual(
+            synth["verification"]["correctionProvenance"], "documented-observed-run"
+        )
         imported = engine.import_universal(
             json.dumps({"steps": [{"tool": "pytest", "status": "ok"}]}),
             "GM-900300",
@@ -33,7 +43,14 @@ class TestSharedEvaluator(unittest.TestCase):
         self.assertEqual(imported["provenance"]["sourceFormat"], "evalview-trace")
         guard = engine.guard_check([bundle], after)
         self.assertEqual(guard["status"], "pass")
+        diff = engine.guard_verify_baseline(
+            [{"exhibitId": "GM-001", "revision": 1, "fingerprint": bundle["exhibit"]["fingerprint"]}],
+            [],
+        )
+        self.assertEqual(diff["status"], "baseline-weakened")
         bench = engine.independent_benchmark()
         self.assertEqual(bench["totalCases"], 26)
+        corpus = engine.eval_corpus()
+        self.assertEqual(corpus["totalCases"], 100)
         with self.assertRaises(ValueError):
             engine.verify(bundle, {})

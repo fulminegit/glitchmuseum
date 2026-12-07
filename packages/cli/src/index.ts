@@ -20,6 +20,7 @@ import {
   runChaosSuite,
   runDeterministicSuite,
   runIndependentBenchmark,
+  runVersionedEvalCorpusV1,
   scanSensitive,
   simulatedProfiles,
   suggestEvidenceChecks,
@@ -44,6 +45,7 @@ import {
   guardCheck,
   guardHistorySummary,
   guardInit,
+  guardVerifyBaseline,
 } from "./guard.js";
 import { runInteractiveDemo, scaffoldProject } from "./onboarding.js";
 import {
@@ -64,7 +66,7 @@ Usage:
   glitchmuseum demo [--json]
   glitchmuseum init [--dir <subdir>] [--ci] [--dry-run] [--force] [--json]
   glitchmuseum doctor [--json]
-  glitchmuseum guard <init|add|check|history> [target] [--format auto|<fmt>] [--json]
+  glitchmuseum guard <init|add|check|verify-baseline|history> [target] [--format auto|<fmt>] [--no-record] [--json]
   glitchmuseum list [--json]
   glitchmuseum show <exhibit-id> [--json]
   glitchmuseum validate <exhibit-or-bundle.json> [--json]
@@ -72,7 +74,7 @@ Usage:
   glitchmuseum verify <exhibit-id|bundle.json> --observed <fixture.json> [--json]
   glitchmuseum compare <before.json> <after.json> [--contract bundle.json] [--detailed] [--json]
   glitchmuseum suggest <before.json> <after.json> [--json]
-  glitchmuseum synthesize <failing.json> [--corrected <file.json>] [--exhibit-id GM-900001] [--out <file.json>] [--dry-run] [--json]
+  glitchmuseum synthesize <failing.json> [--corrected <file.json>] [--provenance manual-user-fixture|documented-observed-run] [--provenance-ref <ref>] [--exhibit-id GM-900001] [--out <file.json>] [--dry-run] [--json]
   glitchmuseum safety <fixture.json> [--json]
   glitchmuseum sentinel <init|scan|start|status|clusters|diff|pause|resume|stop|report|purge> [options]
   glitchmuseum import-trace <format> <trace.json|trace.jsonl> <exhibit-id>
@@ -87,7 +89,7 @@ Usage:
   glitchmuseum export <exhibit-id>
   glitchmuseum export-otlp <observed.json>
   glitchmuseum registry --json
-  glitchmuseum benchmark [--independent] [--json]
+  glitchmuseum benchmark [--independent|--corpus] [--json]
   glitchmuseum bridge
   glitchmuseum --help | --version
 
@@ -191,11 +193,15 @@ async function main() {
       interval: { type: "string" },
       "max-cycles": { type: "string" },
       corrected: { type: "string" },
+      provenance: { type: "string" },
+      "provenance-ref": { type: "string" },
+      "no-record": { type: "boolean" },
       "exhibit-id": { type: "string" },
       out: { type: "string" },
       seed: { type: "string" },
       profile: { type: "string" },
       independent: { type: "boolean" },
+      corpus: { type: "boolean" },
     },
   });
   const [command, subcommand, target] = positionals;
@@ -315,7 +321,7 @@ async function main() {
           throw new Error("Provide an observed fixture or trace file: glitchmuseum guard check <file>");
         const { result, safeReport } = await guardCheck(target, {
           format: values.format,
-          record: !values["dry-run"],
+          record: !values["dry-run"] && !values["no-record"],
         });
         if (values.json) output(safeReport);
         else {
@@ -330,6 +336,23 @@ async function main() {
         }
         return result.run.status === "pass" ? 0 : 1;
       }
+      case "verify-baseline": {
+        const proposedArg = positionals[3];
+        if (!target || !proposedArg) {
+          throw new Error(
+            "Usage: glitchmuseum guard verify-baseline <trusted-guard.json> <proposed-guard.json>",
+          );
+        }
+        const { diff, safeReport } = await guardVerifyBaseline(target, proposedArg);
+        if (values.json) output(safeReport);
+        else {
+          console.log(
+            `GlitchGuard Baseline Check (${diff.integrityModel}): ${diff.status.toUpperCase()} — trusted=${diff.counts.trusted}, proposed=${diff.counts.proposed}, removed=${diff.counts.removed}, modified=${diff.counts.modified}, added=${diff.counts.added}`,
+          );
+          console.log("  Note: " + diff.integrityDisclaimer);
+        }
+        return diff.status === "ok" ? 0 : 1;
+      }
       case "history": {
         const hist = await guardHistorySummary();
         if (values.json) output(hist);
@@ -341,7 +364,7 @@ async function main() {
       }
       default:
         throw new Error(
-          "Unknown guard subcommand. Use init, add, check, or history.",
+          "Unknown guard subcommand. Use init, add, check, verify-baseline, or history.",
         );
     }
   }
@@ -489,16 +512,32 @@ async function main() {
     }
   }
 
-  // Failure-to-Test Engine 2.0
+  // Failure-to-Test Engine 3.1
   if (command === "synthesize" && subcommand && positionals.length === 2) {
     const failing = await readLocalJson(subcommand);
     const corrected =
       values.corrected !== undefined
         ? await readLocalJson(values.corrected)
         : undefined;
+    const provArg = values.provenance;
+    if (
+      provArg !== undefined &&
+      provArg !== "manual-user-fixture" &&
+      provArg !== "documented-observed-run"
+    ) {
+      throw new Error(
+        "--provenance must be manual-user-fixture or documented-observed-run.",
+      );
+    }
     const result = synthesizeRegressionContract(failing, {
       exhibitId: values["exhibit-id"],
       correctedFixture: corrected,
+      ...(provArg && {
+        correctedProvenance: {
+          source: provArg,
+          reference: values["provenance-ref"],
+        },
+      }),
     });
     let writtenPath: string | undefined;
     if (values.out && !values["dry-run"]) {
@@ -514,7 +553,7 @@ async function main() {
         `Synthesized ${result.exhibitId}: ${result.rules.length} rule(s) from ${result.anomalies.length} anomaly(s).`,
       );
       console.log(
-        `Verification (${result.verification.verificationTier}): failing=${result.verification.failing.status.toUpperCase()} corrected=${result.verification.corrected.status.toUpperCase()} · ${result.verification.verificationNote}`,
+        `Verification (${result.verification.verificationTier} / provenance=${result.verification.correctionProvenance}): failing=${result.verification.failing.status.toUpperCase()} corrected=${result.verification.corrected.status.toUpperCase()} · ${result.verification.verificationNote}`,
       );
       if (writtenPath) console.log("Saved contract bundle to " + writtenPath);
     }
@@ -769,12 +808,30 @@ async function main() {
     return 0;
   }
   if (command === "benchmark" && positionals.length === 1) {
+    if (values.corpus) {
+      const corp = runVersionedEvalCorpusV1();
+      if (values.json) output(corp);
+      else {
+        console.log(
+          `Versioned Internal Evaluation Corpus v${corp.corpusVersion} (${corp.totalCases} cases — author-constructed, NOT third-party):`,
+        );
+        console.log(
+          `  Overall: P=${corp.overall.precision.toFixed(3)} R=${corp.overall.recall.toFixed(3)} Spec=${corp.overall.specificity.toFixed(3)} F1=${corp.overall.f1.toFixed(3)} FP=${corp.overall.fp} FN=${corp.overall.fn} Cov=${Math.round(corp.overall.coverage * 100)}% AmbAbstain=${Math.round(corp.overall.ambiguousAbstentionRate * 100)}%`,
+        );
+        for (const s of corp.bySplit) {
+          console.log(
+            `  Split ${s.split.padEnd(30)} total=${String(s.total).padStart(2)} TP=${s.tp} FP=${s.fp} TN=${s.tn} FN=${s.fn} P=${s.precision.toFixed(2)} R=${s.recall.toFixed(2)}`,
+          );
+        }
+      }
+      return 0;
+    }
     if (values.independent) {
       const indep = runIndependentBenchmark();
       if (values.json) output(indep);
       else {
         console.log(
-          `Independent Held-Out Benchmark (${indep.totalCases} cases): P=${indep.metrics.precision.toFixed(3)} R=${indep.metrics.recall.toFixed(3)} F1=${indep.metrics.f1.toFixed(3)} FP=${indep.metrics.falsePositives} FN=${indep.metrics.falseNegatives} Abstain=${Math.round(indep.metrics.abstentionRate * 100)}%`,
+          `Internal 26-Case Benchmark (${indep.totalCases} cases): P=${indep.metrics.precision.toFixed(3)} R=${indep.metrics.recall.toFixed(3)} F1=${indep.metrics.f1.toFixed(3)} FP=${indep.metrics.falsePositives} FN=${indep.metrics.falseNegatives} Abstain=${Math.round(indep.metrics.abstentionRate * 100)}%`,
         );
         for (const pt of indep.scalability) {
           console.log(

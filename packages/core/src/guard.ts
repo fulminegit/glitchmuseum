@@ -57,6 +57,129 @@ export interface SafeGuardReport {
   recurringRegressionCount: number;
 }
 
+export interface GuardBaselineEntryRef {
+  exhibitId: string;
+  revision: number;
+  fingerprint: string;
+}
+
+export interface GuardBaselineDiff {
+  format: "glitchmuseum-guard-baseline-diff-v1";
+  status: "ok" | "baseline-weakened";
+  integrityModel: "sha256-content-hash-only";
+  integrityDisclaimer: string;
+  counts: {
+    trusted: number;
+    proposed: number;
+    unchanged: number;
+    added: number;
+    removed: number;
+    modified: number;
+  };
+  removed: GuardBaselineEntryRef[];
+  modified: {
+    exhibitId: string;
+    trustedFingerprint: string;
+    proposedFingerprint: string;
+  }[];
+  added: GuardBaselineEntryRef[];
+  unchanged: GuardBaselineEntryRef[];
+}
+
+export interface SafeGuardBaselineDiffReport {
+  format: "glitchmuseum-guard-baseline-diff-summary-v1";
+  status: "ok" | "baseline-weakened";
+  integrityModel: "sha256-content-hash-only";
+  counts: GuardBaselineDiff["counts"];
+}
+
+/**
+ * Compares a trusted reference baseline (e.g., from a protected base branch)
+ * against a proposed baseline (e.g., from a pull request) to detect silent
+ * contract removals or fingerprint mutations.
+ */
+export function compareGuardBaselines(
+  trusted: readonly GuardBaselineEntryRef[],
+  proposed: readonly GuardBaselineEntryRef[],
+): GuardBaselineDiff {
+  const trustedById = new Map<string, GuardBaselineEntryRef>();
+  for (const entry of trusted) {
+    if (trustedById.has(entry.exhibitId)) {
+      throw new Error(
+        `Duplicate contract exhibitId "${entry.exhibitId}" found in trusted baseline.`,
+      );
+    }
+    trustedById.set(entry.exhibitId, entry);
+  }
+  const proposedById = new Map<string, GuardBaselineEntryRef>();
+  for (const entry of proposed) {
+    if (proposedById.has(entry.exhibitId)) {
+      throw new Error(
+        `Duplicate contract exhibitId "${entry.exhibitId}" found in proposed baseline.`,
+      );
+    }
+    proposedById.set(entry.exhibitId, entry);
+  }
+
+  const removed: GuardBaselineEntryRef[] = [];
+  const modified: GuardBaselineDiff["modified"] = [];
+  const unchanged: GuardBaselineEntryRef[] = [];
+  const added: GuardBaselineEntryRef[] = [];
+
+  for (const [id, trustedEntry] of trustedById.entries()) {
+    const prop = proposedById.get(id);
+    if (!prop) {
+      removed.push(trustedEntry);
+    } else if (prop.fingerprint !== trustedEntry.fingerprint) {
+      modified.push({
+        exhibitId: id,
+        trustedFingerprint: trustedEntry.fingerprint,
+        proposedFingerprint: prop.fingerprint,
+      });
+    } else {
+      unchanged.push(prop);
+    }
+  }
+
+  for (const [id, prop] of proposedById.entries()) {
+    if (!trustedById.has(id)) {
+      added.push(prop);
+    }
+  }
+
+  const weakened = removed.length > 0 || modified.length > 0;
+  return {
+    format: "glitchmuseum-guard-baseline-diff-v1",
+    status: weakened ? "baseline-weakened" : "ok",
+    integrityModel: "sha256-content-hash-only",
+    integrityDisclaimer:
+      "SHA-256 fingerprints verify content integrity only; they are not cryptographic digital signatures. Protect the trusted baseline via branch protection, CODEOWNERS, or signed commits.",
+    counts: {
+      trusted: trusted.length,
+      proposed: proposed.length,
+      unchanged: unchanged.length,
+      added: added.length,
+      removed: removed.length,
+      modified: modified.length,
+    },
+    removed,
+    modified,
+    added,
+    unchanged,
+  };
+}
+
+export function summarizeGuardBaselineDiff(
+  diff: GuardBaselineDiff,
+): SafeGuardBaselineDiffReport {
+  return {
+    format: "glitchmuseum-guard-baseline-diff-summary-v1",
+    status: diff.status,
+    integrityModel: diff.integrityModel,
+    counts: diff.counts,
+  };
+}
+
 /**
  * GlitchGuard: evaluates a baseline set of approved GlitchSpec 1.0.0 contracts
  * against observed evidence and compares against historical runs to detect
@@ -72,6 +195,23 @@ export function evaluateGuardBaseline(
     throw new Error("GlitchGuard requires at least one approved contract bundle.");
   }
   const contracts: Bundle[] = contractsInput.map(validateBundle);
+  const seenFingerprints = new Set<string>();
+  const seenExhibitIds = new Set<string>();
+  for (const bundle of contracts) {
+    const fp = bundle.exhibit.fingerprint ?? fingerprintBundle(bundle);
+    if (seenFingerprints.has(fp)) {
+      throw new Error(
+        `Duplicate contract fingerprint (${fp.slice(0, 19)}...) in GlitchGuard baseline.`,
+      );
+    }
+    if (seenExhibitIds.has(bundle.exhibit.id)) {
+      throw new Error(
+        `Duplicate contract exhibitId "${bundle.exhibit.id}" in GlitchGuard baseline.`,
+      );
+    }
+    seenFingerprints.add(fp);
+    seenExhibitIds.add(bundle.exhibit.id);
+  }
   const rawFixture: Fixture = validateFixture(observedInput);
 
   const lastRun = history[history.length - 1];
@@ -169,7 +309,7 @@ export function evaluateGuardBaseline(
     format: "glitchmuseum-guard-v1",
     capability: "post-hoc-regression-detection",
     disclaimer:
-      "GlitchGuard verifies recorded evidence against approved baseline contracts. It detects regressions prior to merge and does not prevent live runtime agent actions.",
+      "GlitchGuard verifies recorded evidence against approved baseline contracts using SHA-256 content hashes (not cryptographic signatures). It detects regressions prior to merge and does not prevent live runtime agent actions.",
     run,
     recurringRegressions,
   };
