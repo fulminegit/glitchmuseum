@@ -188,3 +188,16 @@ During a GitHub Actions and Webhooks incident, the push event did not promptly s
 
 - Microsoft made the [GlitchMuseum v0.3.0 listing](https://marketplace.visualstudio.com/items?itemName=glitchmuseum.glitchmuseum-vscode) public after its verification step. The Marketplace VSIX SHA-256 matches the GitHub release. A clean VS Code profile installed the extension directly from the Marketplace by ID and version and listed `glitchmuseum.glitchmuseum-vscode@0.3.0`.
 - Updated the developer toolkit and repository documentation with the working Marketplace listing and kept the Open VSX and offline VSIX installation options.
+
+
+## v0.4.0-rc.1 local release candidate · 2026-12-07
+
+- Developed on isolated branch `antigravity/v0.4.0` from verified `origin/main` base `3c3fada` while leaving v0.3.0 and open external PRs (#18, #32, #33) intact.
+- Added **GlitchMuseum Sentinel** (opt-in workspace-scoped CLI watcher `init|scan|start|status|pause|resume|stop|report|purge`, SHA-256 deduplication, deterministic anomaly engine, privacy-safe allowlisted reports, and offline browser dashboard `#/sentinel`).
+- Added **Failure-to-Test Engine 2.0** (`glitchmuseum synthesize`, `synthesizeRegressionContract`) synthesizing fingerprinted GlitchSpec 1.0.0 bundles with verified `FAIL → PASS` proofs and CI YAML from single or paired traces.
+- Added **Action Safety Analyzer** (`glitchmuseum safety`, `analyzeActionSafety`) with explicit `post-hoc-detection` capability labeling and synthetic canary zero-leak tests.
+- Added **Universal Trace Importer 2.0 & Adapter Registry** (`mcp-transcript`, `langgraph-events`, `evalview-trace`, `agentclash-run`, `generic-jsonl`, auto-detection, provenance metadata, `registerTraceAdapter`) and published [Compatibility Matrix](COMPATIBILITY-MATRIX.md).
+- Upgraded **Agent Diff 2.0** (direction verdict, assertion transitions, strictly evidenced latency/token/cost metrics with explicit `N/A`), **MCP Chaos Lab 2.0** (20 seeded scenarios + 20 clean controls with TP/FP/TN/FN/F1 scoring), and added the free **Deterministic Agent Runner** (`glitchmuseum run-suite`, `in-process-simulated` isolation) with [Sandbox Security documentation](SANDBOX-SECURITY.md).
+- Added sub-5-minute onboarding (`glitchmuseum demo`, `glitchmuseum init --ci`), Museum 2.0 exhibits (`GM-010`, `GM-011`, `GM-012`), Dark/Light theme switching, privacy-hardened numbered Markdown Lab summaries, and expanded MCP, Python SDK, and VS Code support.
+- Verification on Windows (Node 26.13.1, npm 11.20.0, Python 3.12.10): ESLint PASS, strict TypeScript PASS across all workspaces, 71/71 Vitest tests across 12 files PASS, 12 paired exhibits & 4 packs validated, Python SDK bridge tests PASS, 46/46 applicable Playwright desktop/mobile Chrome checks PASS (2 root-only skipped), `npm audit --omit=dev` 0 vulnerabilities, and initial gzip JS reduced to 132.62 kB via `"sideEffects": false` tree-shaking.
+- Independent local consumer smoke test installed all four `0.4.0-rc.1` tarballs (`core`, `spec`, `cli`, `mcp`) into an empty temp directory, completed `npm init` + install + `glitchmuseum demo` in 7.72 s with `proofValid: true`, and verified standalone ESM imports. Local candidate only; nothing pushed or published.
