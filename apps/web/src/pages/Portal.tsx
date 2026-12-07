@@ -1,4 +1,4 @@
-import { createRegistry } from "glitchmuseum-core";
+import { createRegistry, listTraceAdapters } from "glitchmuseum-core";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -14,8 +14,13 @@ import { clearRuns, useRuns } from "../lib/runHistory";
 
 const topics = [
   {
+    title: "Sentinel & Failure-to-Test 2.0",
+    words: "sentinel watcher anomalies safety synthesize regression",
+    path: "/sentinel",
+  },
+  {
     title: "Quick start and installation",
-    words: "npm cli github actions ci",
+    words: "npm cli github actions ci demo init",
     path: "/toolkit",
   },
   {
@@ -65,6 +70,10 @@ const topics = [
   },
 ];
 const developerDocs = [
+  ["Sentinel & Failure-to-Test 2.0", "SENTINEL.md"],
+  ["Trace Importer Compatibility Matrix", "COMPATIBILITY-MATRIX.md"],
+  ["Plugin & Adapter Extension Guide", "PLUGIN-ADAPTERS.md"],
+  ["Sandbox Security & Safety Boundaries", "SANDBOX-SECURITY.md"],
   ["GitHub Action", "GITHUB-ACTION.md"],
   ["Architecture", "ARCHITECTURE.md"],
   ["Privacy and reporting", "../SECURITY.md"],
@@ -105,6 +114,40 @@ export function Portal() {
       {matches.length === 0 && (
         <p role="status">No topics match your search.</p>
       )}
+      <section className="detail-section" aria-label="Trace compatibility matrix">
+        <h2>Trace Importer Compatibility Matrix</h2>
+        <p>
+          Verified offline trace adapters bundled in <code>glitchmuseum-core</code>.
+          All adapters apply a strict structural allowlist.
+        </p>
+        <div className="table-scroll">
+          <table className="workbench-table">
+            <caption>Supported trace formats and provenance levels</caption>
+            <thead>
+              <tr>
+                <th scope="col">Adapter ID</th>
+                <th scope="col">Format</th>
+                <th scope="col">Support level</th>
+                <th scope="col">Version</th>
+              </tr>
+            </thead>
+            <tbody>
+              {listTraceAdapters().map((adapter) => (
+                <tr key={adapter.id}>
+                  <th scope="row">{adapter.id}</th>
+                  <td>{adapter.name}</td>
+                  <td>
+                    <span className="pill">{adapter.supportLevel}</span>
+                  </td>
+                  <td>
+                    <code>{adapter.formatVersion}</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
       {repositoryUrl && (
         <section className="detail-section">
           <h2>Repository guides</h2>

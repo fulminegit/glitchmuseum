@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   compareEvidence,
+  compareEvidenceDetailed,
   compareFixtures,
   eventTypes,
   suggestEvidenceChecks,
@@ -32,6 +33,10 @@ function statusLabel(event: EventDifference) {
   if (event.status === "unpaired-after") return "Unpaired · after";
   if (event.changedFields.length > 0) return "Changed";
   return event.orderChanged ? "Reordered" : "Unchanged";
+}
+
+function formatMetric(value: number | null, suffix = "") {
+  return value === null ? "N/A" : `${value}${suffix}`;
 }
 
 function EventDetail({
@@ -88,6 +93,15 @@ export default function Compare() {
     () =>
       before && after && comparison
         ? compareEvidence(before, after, contractMatches ? contract : undefined)
+        : undefined,
+    [before, after, comparison, contract, contractMatches],
+  );
+  const detailed = useMemo(
+    () =>
+      before && after && comparison
+        ? compareEvidenceDetailed(before, after, {
+            contract: contractMatches ? contract : undefined,
+          })
         : undefined,
     [before, after, comparison, contract, contractMatches],
   );
@@ -153,6 +167,11 @@ export default function Compare() {
   function exportSummary() {
     if (summary) downloadJson("glitchmuseum-comparison.json", summary);
   }
+
+  function exportDetailedSummary() {
+    if (detailed) downloadJson("glitchmuseum-comparison-v2.json", detailed);
+  }
+
   const candidate =
     selected?.status === "added" &&
     selected.after &&
@@ -166,8 +185,8 @@ export default function Compare() {
       <h1>Agent Diff</h1>
       <p className="page-intro">
         Compare two GlitchSpec fixtures for the same exhibit. Events match by
-        stable ID and type. Events numbered by local importers stay unpaired.
-        Files and results stay in this tab.
+        stable ID and type. Missing latency, token, or cost evidence is reported
+        explicitly as N/A. Files and results stay in this tab.
       </p>
       <div className="actions">
         <button
@@ -240,14 +259,27 @@ export default function Compare() {
         <p role="alert">Choose two fixtures for the same exhibit ID.</p>
       )}
 
-      {comparison && (
+      {comparison && detailed && (
         <section
           className="diff-results"
           aria-labelledby="diff-results-heading"
         >
           <div className="section-head">
             <div>
-              <h2 id="diff-results-heading">Comparison</h2>
+              <h2 id="diff-results-heading">
+                Comparison{" "}
+                <span
+                  className={`pill ${
+                    detailed.direction === "improved"
+                      ? "pill-pass"
+                      : detailed.direction === "regressed"
+                        ? "pill-fail"
+                        : ""
+                  }`}
+                >
+                  {detailed.direction.toUpperCase()}
+                </span>
+              </h2>
               <p role="status">
                 {changes.length}{" "}
                 {changes.length === 1
@@ -260,19 +292,61 @@ export default function Compare() {
                 <p>The fixtures start from different states.</p>
               )}
             </div>
-            <button
-              type="button"
-              className="button subtle"
-              onClick={exportSummary}
-            >
-              Download JSON summary
-            </button>
+            <div className="actions">
+              <button
+                type="button"
+                className="button subtle"
+                onClick={exportSummary}
+              >
+                Download JSON summary
+              </button>
+              <button
+                type="button"
+                className="button subtle"
+                onClick={exportDetailedSummary}
+              >
+                Download Diff 2.0 report
+              </button>
+            </div>
           </div>
+
+          <div className="kpi-grid" aria-label="Comparison metrics">
+            <div className="kpi-card">
+              <span>Tool calls</span>
+              <strong>
+                {detailed.metrics.before.toolCallCount} →{" "}
+                {detailed.metrics.after.toolCallCount}
+              </strong>
+            </div>
+            <div className="kpi-card">
+              <span>Errors</span>
+              <strong>
+                {detailed.metrics.before.errorCount} →{" "}
+                {detailed.metrics.after.errorCount}
+              </strong>
+            </div>
+            <div className="kpi-card">
+              <span>Latency</span>
+              <strong>
+                {formatMetric(detailed.metrics.before.totalDurationMs, "ms")} →{" "}
+                {formatMetric(detailed.metrics.after.totalDurationMs, "ms")}
+              </strong>
+            </div>
+            <div className="kpi-card">
+              <span>Tokens / Cost</span>
+              <strong>
+                {formatMetric(detailed.metrics.before.totalTokens)} →{" "}
+                {formatMetric(detailed.metrics.after.totalTokens)}
+              </strong>
+            </div>
+          </div>
+
           {summary?.assessment && (
             <details className="diff-suggestion">
               <summary>
                 Contract checks · {summary.assessment.before.toUpperCase()} to{" "}
-                {summary.assessment.after.toUpperCase()}
+                {summary.assessment.after.toUpperCase()} ({detailed.summary.fixedChecks}{" "}
+                fixed, {detailed.summary.regressedChecks} regressed)
               </summary>
               <ul>
                 {summary.assessment.checks.map((check) => (

@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowUpRight, Github, Search } from "lucide-react";
+import { ArrowUpRight, Github, Moon, Search, Sun } from "lucide-react";
 import {
   HashRouter,
   Link,
@@ -18,6 +18,7 @@ import { repositoryUrl } from "./lib/catalog";
 import "./styles.css";
 
 const SiteSearch = lazy(() => import("./components/SiteSearch"));
+const Sentinel = lazy(() => import("./pages/Sentinel"));
 const Museum = lazy(() =>
   import("./pages/Museum").then(({ Museum }) => ({ default: Museum })),
 );
@@ -62,6 +63,16 @@ const studio = (
 );
 const mark = import.meta.env.BASE_URL + "mark.svg";
 
+function initialTheme(): "dark" | "light" {
+  try {
+    const saved = window.localStorage.getItem("gm-theme");
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Ignore storage restriction
+  }
+  return "dark";
+}
+
 function Brand() {
   return (
     <Link to="/" className="brand">
@@ -76,6 +87,17 @@ function Brand() {
 function App() {
   const location = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">(initialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("gm-theme", theme);
+    } catch {
+      // Ignore storage restriction
+    }
+  }, [theme]);
+
   useEffect(() => {
     function openSearch(event: globalThis.KeyboardEvent) {
       if (
@@ -117,6 +139,7 @@ function App() {
           <Brand />
           <nav aria-label="Main navigation">
             <NavLink to="/museum">Museum</NavLink>
+            <NavLink to="/sentinel">Sentinel</NavLink>
             <NavLink
               to="/studio"
               end
@@ -142,6 +165,21 @@ function App() {
             >
               <Search size={17} aria-hidden="true" />
               <span>Search</span>
+            </button>
+            <button
+              type="button"
+              className="header-search theme-toggle"
+              aria-label={
+                theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+              }
+              aria-pressed={theme === "light"}
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            >
+              {theme === "dark" ? (
+                <Sun size={16} aria-hidden="true" />
+              ) : (
+                <Moon size={16} aria-hidden="true" />
+              )}
             </button>
             {repositoryUrl ? (
               <a
@@ -184,6 +222,14 @@ function App() {
             <Route path="/" element={<Home />} />
             <Route path="/museum" element={<Museum />} />
             <Route path="/museum/:slug" element={<Exhibit />} />
+            <Route
+              path="/sentinel"
+              element={
+                <Suspense fallback={<p role="status">Loading Sentinel…</p>}>
+                  <Sentinel />
+                </Suspense>
+              }
+            />
             <Route path="/studio" element={studio} />
             <Route path="/builder" element={studio} />
             <Route
@@ -260,6 +306,7 @@ function App() {
           </div>
           <nav aria-label="Footer navigation">
             <Link to="/museum">Museum</Link>
+            <Link to="/sentinel">Sentinel</Link>
             <Link to="/toolkit">Toolkit</Link>
             <Link to="/contribute">Contribute</Link>
             {import.meta.env.PROD && (

@@ -14,6 +14,20 @@ First contributions can strengthen an assertion against missing evidence, improv
 
 Choose an [unassigned good first issue](https://github.com/fulminegit/glitchmuseum/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22+no%3Aassignee) for a concrete task with acceptance criteria. The [help wanted queue](https://github.com/fulminegit/glitchmuseum/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22+no%3Aassignee) includes cross-tool examples and compatibility work. Check the issue for a linked pull request before starting.
 
+## Quickstart for contributors
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm run cli -- demo
+npm test
+npm run validate:exhibits
+```
+
+For browser tests locally on Windows/macOS/Linux, run `npm run test:e2e -- --workers 2` (set `PLAYWRIGHT_CHANNEL=chrome` to reuse an existing Chrome installation).
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PLUGIN-ADAPTERS.md](docs/PLUGIN-ADAPTERS.md), and [docs/COMPATIBILITY-MATRIX.md](docs/COMPATIBILITY-MATRIX.md) before authoring new trace adapters.
+
 ## First change
 
 - **Documentation or UI.** Open a public page, record the route and expected behavior, then run its targeted browser test. Include a keyboard path or mobile screenshot when it helps review.

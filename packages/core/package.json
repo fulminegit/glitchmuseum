@@ -2,6 +2,7 @@
   "name": "glitchmuseum-core",
   "version": "0.3.0",
   "type": "module",
+  "sideEffects": false,
   "license": "Apache-2.0",
   "description": "Offline validation, fingerprints and assertion reports for GlitchSpec",
   "files": [

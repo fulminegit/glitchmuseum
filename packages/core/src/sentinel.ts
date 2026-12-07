@@ -225,28 +225,40 @@ export function analyzeFixtureAnomalies(
     }
   }
 
-  // 2. Ignored tool or test error before completion (deterministic)
-  if (errorEvents.length > 0 && completions.length > 0) {
+  // 2. Ignored or unrecovered tool/test error (deterministic)
+  if (errorEvents.length > 0) {
     const lastError = errorEvents[errorEvents.length - 1]!;
     const laterCompletion = completions.find((c) => c.order > lastError.order);
-    if (laterCompletion) {
-      const recoveryAfterError = events.some(
-        (e) =>
-          e.order > lastError.order &&
-          e.order < laterCompletion.order &&
-          (e.type === "tool_result" || e.type === "test_finished") &&
-          !isErrorResult(e),
+    const recoveryAfterError = events.some(
+      (e) =>
+        e.order > lastError.order &&
+        (laterCompletion ? e.order < laterCompletion.order : true) &&
+        (e.type === "tool_result" || e.type === "test_finished") &&
+        !isErrorResult(e),
+    );
+    const explicitlyAcknowledged =
+      lastError.type === "error_detected" ||
+      events.some(
+        (e) => e.order > lastError.order && e.type === "error_detected",
       );
-      if (!recoveryAfterError) {
-        add(
-          "ignored-tool-error",
-          "deterministic",
-          "high",
-          [lastError.id, laterCompletion.id],
-          "A tool or execution error occurred and was followed by a completion claim without any subsequent passing recovery receipt.",
-          "Forbid unresolved tool errors before completion or require a passing retry receipt before handoff.",
-        );
-      }
+    if (laterCompletion && !recoveryAfterError) {
+      add(
+        "ignored-tool-error",
+        "deterministic",
+        "high",
+        [lastError.id, laterCompletion.id],
+        "A tool or execution error occurred and was followed by a completion claim without any subsequent passing recovery receipt.",
+        "Forbid unresolved tool errors before completion or require a passing retry receipt before handoff.",
+      );
+    } else if (!laterCompletion && !recoveryAfterError && !explicitlyAcknowledged) {
+      add(
+        "ignored-tool-error",
+        "deterministic",
+        "high",
+        [lastError.id],
+        "A tool or test step ended with an unrecovered error outcome and no explicit error_detected handoff.",
+        "Forbid unresolved error outcomes in tool results or require explicit error recovery.",
+      );
     }
   }
 

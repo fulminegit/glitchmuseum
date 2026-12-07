@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.4.0-rc.1 (Unreleased)
+
+- **GlitchMuseum Sentinel**: Added opt-in, workspace-scoped local session watcher (`glitchmuseum sentinel init|scan|start|status|pause|resume|stop|report|purge`), SHA-256 deduplication, deterministic anomaly engine (10+ reliability categories with `deterministic`/`suspect`/`inference`/`verified-error` classifications), allowlisted privacy-safe reporting, and an offline browser Sentinel dashboard (`#/sentinel`).
+- **Failure-to-Test Engine 2.0**: Added deterministic single-trace and paired-trace regression contract synthesis (`glitchmuseum synthesize`, `synthesizeRegressionContract`) that builds SHA-256 fingerprinted GlitchSpec 1.0.0 bundles with verified `FAIL → PASS` proofs and CI workflow YAML.
+- **Action Safety Analyzer**: Added post-hoc deterministic safety detection (`glitchmuseum safety`, `analyzeActionSafety`) covering workspace escapes, credential exposure, destructive commands, unexpected external network transfers, unauthorized publish/deploy, excessive permissions, unverified sensitive actions, prompt-injection signals, and file-boundary policy violations.
+- **Universal Trace Importer 2.0 & Adapter Registry**: Added in-process `TraceAdapter` registry (`registerTraceAdapter`, `listTraceAdapters`), auto-detection, provenance metadata, and new adapters (`mcp-transcript`, `langgraph-events`, `evalview-trace`, `agentclash-run`, `generic-jsonl`) plus a published Compatibility Matrix.
+- **Agent Diff 2.0**: Added direction classification (`improved`/`regressed`/`mixed`/`unchanged`), tool-call and error deltas, assertion transition counts, and strictly evidenced latency/token/cost metrics with explicit `N/A` and labeled cost schedules.
+- **MCP Chaos Lab 2.0**: Expanded from 12 to 20 synthetic MCP fault scenarios and added seeded deterministic suite evaluation (`glitchmuseum chaos`, `runChaosSuite`) with clean control cases and confusion-matrix metrics (TP/FP/TN/FN/F1).
+- **Deterministic Agent Runner**: Added free, zero-API simulated profile runner (`glitchmuseum run-suite`, `runDeterministicSuite`) with explicit `in-process-simulated` sandbox boundary documentation.
+- **Onboarding & Museum 2.0**: Added `glitchmuseum demo` and `glitchmuseum init --ci` for sub-5-minute onboarding, plus three clearly labeled synthetic exhibits (`GM-010`, `GM-011`, `GM-012`), expanded MCP/Python/VS Code support, Dark & Light UI themes, and privacy-hardened numbered Markdown Lab reports.
+
+Existing GlitchSpec 1.0.0 contracts, exhibit IDs (`GM-001`–`GM-009`), and v0.3.0 CLI/API/MCP/Python consumers remain compatible. See [docs/MIGRATE-0.4.md](docs/MIGRATE-0.4.md).
+
 ## v0.3.0
 
 - Added local trace import, evidence review, portable Studio projects, and paired comparisons against one GlitchSpec contract.

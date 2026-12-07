@@ -110,7 +110,7 @@ test("search, filter, sort, reset, and preserve a shareable exhibit route", asyn
   await page.goto("./");
   await page.getByRole("link", { name: "Browse all exhibits" }).click();
   const search = page.getByRole("textbox", { name: "Search exhibits" });
-  await expect(page.getByRole("status")).toHaveText("9 exhibits");
+  await expect(page.getByRole("status")).toHaveText("12 exhibits");
   await page.getByLabel("Severity").selectOption("high");
   await expect(page.getByRole("status")).toHaveText("4 exhibits");
   await page.getByLabel("Category").selectOption("Code Consistency");
@@ -180,7 +180,7 @@ test("replay is keyboard-operable and exhibit downloads contain both fixtures", 
 
 test("rapid filter changes preserve both query updates", async ({ page }) => {
   await page.goto("./#/museum");
-  await expect(page.getByRole("status")).toHaveText("9 exhibits");
+  await expect(page.getByRole("status")).toHaveText("12 exhibits");
   const filters = page.locator(".filter-fields");
   await filters.evaluate((container) => {
     const category = container.querySelector<HTMLSelectElement>(

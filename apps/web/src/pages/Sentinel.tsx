@@ -1,0 +1,555 @@
+import { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Pause,
+  Play,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import {
+  analyzeFixtureAnomalies,
+  buildSafeSentinelReport,
+  createSentinelSessionRecord,
+  importUniversalTrace,
+  mergeSentinelSessions,
+  parseJson,
+  synthesizeRegressionContract,
+  validateFixture,
+  type Fixture,
+  type SentinelAnalysis,
+  type SentinelSessionRecord,
+  type SynthesisResult,
+} from "glitchmuseum-core";
+import { bundles } from "../lib/catalog";
+import { downloadJson } from "../lib/download";
+
+interface LoadedSession {
+  record: SentinelSessionRecord;
+  analysis: SentinelAnalysis;
+  fixture: Fixture;
+}
+
+const demoExhibitIds = ["GM-001", "GM-005", "GM-010", "GM-012"] as const;
+
+export default function Sentinel() {
+  const [sessions, setSessions] = useState<LoadedSession[]>([]);
+  const [paused, setPaused] = useState(false);
+  const [query, setQuery] = useState("");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [selectedId, setSelectedId] = useState<string>();
+  const [synthesis, setSynthesis] = useState<SynthesisResult>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  function ingestFixture(
+    fixture: Fixture,
+    sourceFormat: string,
+    sourceLabel: string,
+  ) {
+    if (paused) {
+      setNotice("Sentinel ingestion is paused. Resume to ingest new traces.");
+      return;
+    }
+    const analysis = analyzeFixtureAnomalies(fixture);
+    const record = createSentinelSessionRecord(analysis, {
+      sourceFormat,
+      sourceLabel,
+    });
+    setSessions((prev) => {
+      const merged = mergeSentinelSessions(
+        prev.map((p) => p.record),
+        [record],
+        200,
+      );
+      if (merged.added === 0) {
+        setNotice("Duplicate session skipped (matching SHA-256 fingerprint).");
+        return prev;
+      }
+      setNotice(`Ingested session ${record.id} (${sourceFormat}).`);
+      return [...prev, { record, analysis, fixture }];
+    });
+    setSelectedId(record.id);
+    setSynthesis(undefined);
+    setError("");
+  }
+
+  function loadDemoSessions() {
+    if (paused) {
+      setNotice("Resume Sentinel before loading demo sessions.");
+      return;
+    }
+    const added: LoadedSession[] = [];
+    for (const id of demoExhibitIds) {
+      const bundle = bundles.find((b) => b.exhibit.id === id);
+      if (!bundle) continue;
+      const failFix = validateFixture({ ...bundle.failing, mode: "observed" });
+      const analysis = analyzeFixtureAnomalies(failFix);
+      const record = createSentinelSessionRecord(analysis, {
+        sourceFormat: "synthetic-demo",
+        sourceLabel: `${id} · ${bundle.exhibit.title} (synthetic)`,
+      });
+      added.push({ record, analysis, fixture: failFix });
+    }
+    // Include one clean passing control session
+    const gm001 = bundles.find((b) => b.exhibit.id === "GM-001");
+    if (gm001) {
+      const cleanFix = validateFixture({ ...gm001.corrected, mode: "observed" });
+      const cleanAnalysis = analyzeFixtureAnomalies(cleanFix);
+      const cleanRecord = createSentinelSessionRecord(cleanAnalysis, {
+        sourceFormat: "synthetic-demo",
+        sourceLabel: "GM-001 · Verified clean run (synthetic)",
+      });
+      added.push({
+        record: cleanRecord,
+        analysis: cleanAnalysis,
+        fixture: cleanFix,
+      });
+    }
+    setSessions((prev) => {
+      const existingHashes = new Set(prev.map((p) => p.record.sessionHash));
+      const fresh = added.filter(
+        (item) => !existingHashes.has(item.record.sessionHash),
+      );
+      return [...prev, ...fresh];
+    });
+    if (added[0]) setSelectedId(added[0].record.id);
+    setSynthesis(undefined);
+    setError("");
+    setNotice(
+      "Loaded 5 labeled synthetic demo sessions (4 failing patterns + 1 clean control).",
+    );
+  }
+
+  async function handleFiles(fileList: FileList | null) {
+    if (!fileList?.length) return;
+    if (paused) {
+      setNotice("Sentinel ingestion is paused. Resume before importing files.");
+      return;
+    }
+    setError("");
+    for (const file of Array.from(fileList)) {
+      try {
+        if (file.size > 1_048_576) {
+          throw new Error("Trace file exceeds the 1 MiB safety limit.");
+        }
+        const text = await file.text();
+        let fixture: Fixture;
+        let format: string;
+        try {
+          const parsed = parseJson(text);
+          fixture = validateFixture(parsed);
+          format = "glitchspec-fixture";
+        } catch {
+          const imported = importUniversalTrace(text, "GM-900001", "auto");
+          fixture = imported.fixture;
+          format = imported.provenance.sourceFormat;
+        }
+        ingestFixture(fixture, format, file.name);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not import trace file. Ensure valid JSON/JSONL within 1 MiB.",
+        );
+      }
+    }
+  }
+
+  const visibleSessions = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return sessions.filter(({ record }) => {
+      if (statusFilter !== "all" && record.status !== statusFilter) return false;
+      if (
+        severityFilter !== "all" &&
+        record.highestSeverity !== severityFilter
+      ) {
+        return false;
+      }
+      if (!term) return true;
+      return (
+        record.id.toLowerCase().includes(term) ||
+        record.sourceFormat.toLowerCase().includes(term) ||
+        record.sourceLabel.toLowerCase().includes(term) ||
+        record.anomalies.some((a) => a.category.toLowerCase().includes(term))
+      );
+    });
+  }, [sessions, query, severityFilter, statusFilter]);
+
+  const selected =
+    sessions.find((s) => s.record.id === selectedId) ?? visibleSessions[0];
+
+  const totals = useMemo(() => {
+    const flagged = sessions.filter(
+      (s) => s.record.status === "anomalies-detected",
+    ).length;
+    const anomalies = sessions.reduce(
+      (sum, s) => sum + s.record.anomalyCount,
+      0,
+    );
+    const safety = sessions.reduce((sum, s) => sum + s.record.safetyCount, 0);
+    return { total: sessions.length, flagged, anomalies, safety };
+  }, [sessions]);
+
+  function runSynthesize(item: LoadedSession) {
+    const res = synthesizeRegressionContract(item.fixture, {
+      exhibitId: item.fixture.exhibitId,
+    });
+    setSynthesis(res);
+  }
+
+  return (
+    <section className="shell inner-page sentinel-page">
+      <div className="section-head">
+        <div>
+          <p className="eyebrow">
+            <span className="pixel" aria-hidden="true" />
+            Local-first reliability monitor · Opt-in
+          </p>
+          <h1>GlitchMuseum Sentinel</h1>
+          <p className="page-intro">
+            Ingest AI agent traces, deduplicate by SHA-256 fingerprint, detect
+            deterministic anomalies and post-hoc safety risks, and synthesize
+            verified FAIL → PASS regression contracts—entirely offline in this
+            browser tab.
+          </p>
+        </div>
+      </div>
+
+      <div className="notice-banner" role="note">
+        <strong>Static-web boundary:</strong> This web dashboard runs strictly
+        in browser memory on files you select and never accesses your disk
+        automatically. For opt-in live directory watching on your machine, run{" "}
+        <code>npx glitchmuseum sentinel init --dir traces</code> followed by{" "}
+        <code>npx glitchmuseum sentinel start</code>.
+      </div>
+
+      <div className="kpi-grid" aria-label="Sentinel summary metrics">
+        <div className="kpi-card">
+          <span>Sessions</span>
+          <strong>{totals.total}</strong>
+        </div>
+        <div className="kpi-card">
+          <span>Flagged</span>
+          <strong className={totals.flagged > 0 ? "fail" : "pass"}>
+            {totals.flagged}
+          </strong>
+        </div>
+        <div className="kpi-card">
+          <span>Anomalies</span>
+          <strong>{totals.anomalies}</strong>
+        </div>
+        <div className="kpi-card">
+          <span>Safety findings</span>
+          <strong className={totals.safety > 0 ? "fail" : "pass"}>
+            {totals.safety}
+          </strong>
+        </div>
+      </div>
+
+      <div className="actions sentinel-toolbar">
+        <button
+          type="button"
+          className="button primary"
+          onClick={loadDemoSessions}
+        >
+          <Sparkles size={16} aria-hidden="true" /> Load synthetic demo sessions
+        </button>
+        <label className="button subtle file-trigger">
+          <Upload size={16} aria-hidden="true" /> Import local trace(s)
+          <input
+            type="file"
+            multiple
+            accept=".json,.jsonl,.ndjson,application/json"
+            onChange={(e) => {
+              void handleFiles(e.currentTarget.files);
+              e.currentTarget.value = "";
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="button subtle"
+          onClick={() => setPaused((p) => !p)}
+        >
+          {paused ? (
+            <>
+              <Play size={16} aria-hidden="true" /> Resume ingestion
+            </>
+          ) : (
+            <>
+              <Pause size={16} aria-hidden="true" /> Pause ingestion
+            </>
+          )}
+        </button>
+        {sessions.length > 0 && (
+          <>
+            <button
+              type="button"
+              className="button subtle"
+              onClick={() =>
+                downloadJson(
+                  "glitchmuseum-sentinel-report.json",
+                  buildSafeSentinelReport(sessions.map((s) => s.record)),
+                )
+              }
+            >
+              <Download size={16} aria-hidden="true" /> Export safe report
+            </button>
+            <button
+              type="button"
+              className="button text-button"
+              onClick={() => {
+                setSessions([]);
+                setSelectedId(undefined);
+                setSynthesis(undefined);
+                setNotice("Cleared all in-memory Sentinel sessions.");
+              }}
+            >
+              <Trash2 size={16} aria-hidden="true" /> Clear history
+            </button>
+          </>
+        )}
+      </div>
+
+      {notice && (
+        <p className="sentinel-notice" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="fail" role="alert">
+          {error}
+        </p>
+      )}
+
+      {sessions.length > 0 ? (
+        <>
+          <div className="filters sentinel-filters">
+            <div className="filter-fields sentinel-filter-row">
+              <label>
+                Search sessions
+                <input
+                  type="search"
+                  value={query}
+                  placeholder="ID, format, anomaly category…"
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </label>
+              <label>
+                Status
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="anomalies-detected">Anomalies detected</option>
+                  <option value="clean">Clean</option>
+                </select>
+              </label>
+              <label>
+                Highest severity
+                <select
+                  value={severityFilter}
+                  onChange={(e) => setSeverityFilter(e.target.value)}
+                >
+                  <option value="all">All severities</option>
+                  <option value="critical">Critical</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                  <option value="none">None</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div className="sentinel-workspace">
+            <ul className="sentinel-list" aria-label="Ingested Sentinel sessions">
+              {visibleSessions.map(({ record }) => (
+                <li key={record.id}>
+                  <button
+                    type="button"
+                    aria-current={
+                      selected?.record.id === record.id ? "true" : undefined
+                    }
+                    onClick={() => {
+                      setSelectedId(record.id);
+                      setSynthesis(undefined);
+                    }}
+                  >
+                    <div className="sentinel-list-head">
+                      <strong>{record.id}</strong>
+                      <span
+                        className={`pill ${record.status === "clean" ? "pill-pass" : "pill-fail"}`}
+                      >
+                        {record.status === "clean" ? "Clean" : record.highestSeverity}
+                      </span>
+                    </div>
+                    <small>{record.sourceLabel}</small>
+                    <small>
+                      {record.sourceFormat} · {record.eventCount} events ·{" "}
+                      {record.anomalyCount} anomalies · {record.safetyCount} safety
+                    </small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            {selected && (
+              <div className="sentinel-detail">
+                <div className="section-head">
+                  <div>
+                    <h2>{selected.record.sourceLabel}</h2>
+                    <p className="fingerprint">
+                      {selected.record.sessionHash} · {selected.record.sourceFormat}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button primary"
+                    onClick={() => runSynthesize(selected)}
+                  >
+                    <Sparkles size={16} aria-hidden="true" /> Synthesize regression
+                    test
+                  </button>
+                </div>
+
+                <h3>
+                  <AlertTriangle size={16} aria-hidden="true" /> Detected
+                  anomalies ({selected.analysis.anomalies.length})
+                </h3>
+                {selected.analysis.anomalies.length > 0 ? (
+                  <ul className="finding-list">
+                    {selected.analysis.anomalies.map((item) => (
+                      <li key={item.id}>
+                        <div className="finding-head">
+                          <strong>{item.category}</strong>
+                          <span className="pill">{item.classification}</span>
+                          <span className={`pill pill-${item.severity}`}>
+                            {item.severity}
+                          </span>
+                        </div>
+                        <p>{item.reason}</p>
+                        <small>
+                          Evidence: {item.evidenceEventIds.join(", ") || "fixture"} ·
+                          Remediation: {item.remediation}
+                        </small>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="pass">
+                    <CheckCircle2 size={16} aria-hidden="true" /> No reliability
+                    anomalies detected in this trace.
+                  </p>
+                )}
+
+                <h3>
+                  <ShieldAlert size={16} aria-hidden="true" /> Action Safety
+                  Analyzer ({selected.analysis.safety.counts.total})
+                </h3>
+                <p className="muted-note">{selected.analysis.safety.disclaimer}</p>
+                {selected.analysis.safety.findings.length > 0 ? (
+                  <ul className="finding-list">
+                    {selected.analysis.safety.findings.map((finding) => (
+                      <li key={finding.id}>
+                        <div className="finding-head">
+                          <strong>{finding.category}</strong>
+                          <span className={`pill pill-${finding.severity}`}>
+                            {finding.severity}
+                          </span>
+                          <span className="pill">
+                            confidence: {finding.confidence}
+                          </span>
+                        </div>
+                        <p>{finding.reason}</p>
+                        <small>{finding.remediation}</small>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="pass">
+                    <CheckCircle2 size={16} aria-hidden="true" /> No risky action
+                    patterns flagged.
+                  </p>
+                )}
+
+                {synthesis && (
+                  <section
+                    className="detail-section synthesis-panel"
+                    aria-label="Synthesized regression contract"
+                  >
+                    <h3>Failure-to-Test Engine 2.0 Proof</h3>
+                    <p role="status">
+                      Failing fixture:{" "}
+                      <strong className="fail">
+                        {synthesis.verification.failing.status.toUpperCase()}
+                      </strong>{" "}
+                      → Corrected twin:{" "}
+                      <strong className="pass">
+                        {synthesis.verification.corrected.status.toUpperCase()}
+                      </strong>{" "}
+                      · Proof:{" "}
+                      <strong>
+                        {synthesis.verification.proofValid
+                          ? "VERIFIED (FAIL → PASS)"
+                          : "NEEDS REVIEW"}
+                      </strong>
+                    </p>
+                    <ul className="finding-list">
+                      {synthesis.rules.map((rule) => (
+                        <li key={rule.id}>
+                          <div className="finding-head">
+                            <code>{rule.assertion.op}</code>
+                            <span className="pill">{rule.classification}</span>
+                          </div>
+                          <p>{rule.propertyTested}</p>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="button primary"
+                        onClick={() =>
+                          downloadJson(
+                            `${synthesis.exhibitId}-synthesized.json`,
+                            synthesis.bundle,
+                          )
+                        }
+                      >
+                        <Download size={16} aria-hidden="true" /> Download
+                        synthesized bundle
+                      </button>
+                    </div>
+                    <details>
+                      <summary>CI Workflow YAML</summary>
+                      <pre className="code-block" tabIndex={0}>
+                        {synthesis.ciWorkflowYaml}
+                      </pre>
+                    </details>
+                  </section>
+                )}
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="empty-panel">
+          <h2>No sessions loaded yet</h2>
+          <p>
+            Click <strong>Load synthetic demo sessions</strong> to see Sentinel
+            classify real failure modes and synthesize FAIL → PASS contracts, or
+            import local JSON/JSONL traces from Claude Code, Codex, Gemini CLI,
+            MCP, OTLP, LangGraph, EvalView, or AgentClash.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}

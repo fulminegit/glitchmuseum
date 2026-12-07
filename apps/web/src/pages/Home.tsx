@@ -1,5 +1,13 @@
 import { lazy, Suspense, useState } from "react";
-import { ArrowDown, ArrowRight, Github } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  GitCompare,
+  Github,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 import { ExhibitCard } from "../components/ExhibitCard";
 import { Lab } from "../components/Lab";
@@ -11,8 +19,43 @@ const Artifact = lazy(() =>
   })),
 );
 const demo = bundles.find(({ exhibit }) => exhibit.id === "GM-001")!;
-const featuredIds = new Set(["GM-001", "GM-002", "GM-005"]);
+const featuredIds = new Set(["GM-001", "GM-005", "GM-010"]);
 const featured = bundles.filter(({ exhibit }) => featuredIds.has(exhibit.id));
+
+const pillars = [
+  {
+    icon: ShieldCheck,
+    eyebrow: "Flagship · Opt-in",
+    title: "Sentinel & Action Safety",
+    body: "Watch local trace directories, deduplicate by SHA-256 hash, flag deterministic anomalies and post-hoc risky actions without paid APIs.",
+    to: "/sentinel",
+    cta: "Open Sentinel",
+  },
+  {
+    icon: Sparkles,
+    eyebrow: "Failure-to-Test 2.0",
+    title: "Synthesize FAIL → PASS checks",
+    body: "Convert a single broken agent trace into a fingerprinted GlitchSpec 1.0.0 contract with verified failing and corrected proofs.",
+    to: "/studio",
+    cta: "Open Studio",
+  },
+  {
+    icon: GitCompare,
+    eyebrow: "Agent Diff 2.0",
+    title: "Evidence-first trace diff",
+    body: "Compare tool calls, error deltas, assertion transitions, latency, and token metrics side by side—with honest N/A for missing evidence.",
+    to: "/studio/compare",
+    cta: "Compare traces",
+  },
+  {
+    icon: Zap,
+    eyebrow: "MCP Chaos Lab 2.0",
+    title: "20 seeded fault scenarios",
+    body: "Test timeouts, malformed JSON, retry storms, and authorization errors against independent clean controls with F1 scoring.",
+    to: "/lab/chaos",
+    cta: "Launch Chaos Lab",
+  },
+] as const;
 
 export function Home() {
   const [artifactOpen, setArtifactOpen] = useState(false);
@@ -21,11 +64,15 @@ export function Home() {
     <>
       <section className="hero shell">
         <div className="hero-copy">
+          <p className="eyebrow">
+            <span className="pixel" aria-hidden="true" />
+            Open Source · Local-First · Zero Paid APIs
+          </p>
           <h1>Turn AI agent failures into reproducible regression tests.</h1>
           <p className="hero-lede">
-            Check recorded tool calls, results, and completion claims against a
-            versioned contract. Replay a failure here, then run the same checks
-            in CI.
+            Capture tool calls, detect deterministic anomalies and safety risks,
+            synthesize versioned GlitchSpec contracts, and verify fixes offline
+            in your browser, terminal, MCP server, VS Code, or CI.
           </p>
           <div className="actions">
             <button
@@ -37,11 +84,19 @@ export function Home() {
             >
               Try the live test <ArrowDown size={16} aria-hidden="true" />
             </button>
+            <Link className="button subtle" to="/sentinel">
+              <ShieldCheck size={16} aria-hidden="true" /> Launch Sentinel
+            </Link>
             {repositoryUrl && (
               <a className="button subtle" href={repositoryUrl}>
                 <Github size={17} aria-hidden="true" /> View source
               </a>
             )}
+          </div>
+          <div className="hero-meta-strip">
+            <span>12+ trace formats</span>
+            <span>SHA-256 fingerprinted</span>
+            <span>Apache-2.0 &amp; CC BY 4.0</span>
           </div>
         </div>
 
@@ -65,45 +120,81 @@ export function Home() {
         </section>
       </section>
 
+      <section className="shell section home-pillars" aria-label="Core capabilities">
+        <div className="section-head">
+          <div>
+            <p className="eyebrow">
+              <span className="pixel" aria-hidden="true" />
+              Reliability Platform
+            </p>
+            <h2>Built for every step from failure to CI</h2>
+          </div>
+        </div>
+        <div className="pillar-grid">
+          {pillars.map((pillar) => {
+            const Icon = pillar.icon;
+            return (
+              <article className="pillar-card" key={pillar.title}>
+                <div className="pillar-head">
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{pillar.eyebrow}</span>
+                </div>
+                <h3>{pillar.title}</h3>
+                <p>{pillar.body}</p>
+                <Link className="text-link" to={pillar.to}>
+                  {pillar.cta} <ArrowRight size={14} aria-hidden="true" />
+                </Link>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
       <section className="shell section home-workflow">
         <div className="section-head">
           <div>
             <h2>Bring your own evidence</h2>
-            <p>Traces stay in your browser. The evaluator runs offline.</p>
+            <p>
+              Traces stay on your machine. One shared strict TypeScript
+              evaluator runs offline across browser, CLI, MCP, Python, and VS
+              Code.
+            </p>
           </div>
         </div>
         <div className="hero-install">
-          <code>npm install --save-dev --save-exact glitchmuseum@0.3.0</code>
+          <code>npx glitchmuseum demo</code>
           <Link to="/toolkit">
-            Quick start <ArrowRight size={14} aria-hidden="true" />
+            Quick start &amp; SDKs <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </div>
         <ol className="workflow-list">
           <li>
-            <Link to="/studio">
-              <strong>Import a trace in Studio</strong>
+            <Link to="/sentinel">
+              <strong>Detect anomalies with Sentinel</strong>
               <span>
-                Review redactions and edit the checks for the events you expect.
+                Import traces from Claude Code, Codex, Gemini CLI, MCP, OTLP,
+                LangGraph, EvalView, or AgentClash and synthesize FAIL → PASS
+                checks.
+              </span>
+              <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </li>
+          <li>
+            <Link to="/studio">
+              <strong>Review redactions in Studio</strong>
+              <span>
+                Inspect structural allowlists, edit timelines, and customize
+                GlitchSpec assertions.
               </span>
               <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </li>
           <li>
             <Link to="/lab">
-              <strong>Check the contract in the Lab</strong>
+              <strong>Verify locally and in CI</strong>
               <span>
-                Verify a bundle against its fixtures or attach evidence from
-                your own run.
-              </span>
-              <ArrowRight size={17} aria-hidden="true" />
-            </Link>
-          </li>
-          <li>
-            <Link to="/toolkit">
-              <strong>Run it in CI</strong>
-              <span>
-                Install the CLI or use the GitHub Action with a pinned contract
-                and observed fixture.
+                Run the exact same fingerprinted bundle in the Lab, CLI, Python
+                SDK, or GitHub Actions with exit codes 0/1/2.
               </span>
               <ArrowRight size={17} aria-hidden="true" />
             </Link>
@@ -131,14 +222,19 @@ export function Home() {
             Read the JSON specification{" "}
             <ArrowRight size={15} aria-hidden="true" />
           </Link>
+          <Link className="text-link" to="/docs">
+            Compatibility matrix &amp; docs{" "}
+            <ArrowRight size={15} aria-hidden="true" />
+          </Link>
         </div>
       </section>
 
       <section className="shell section contribution">
         <div>
-          <h2>Contribute an exhibit</h2>
+          <h2>Contribute an exhibit or adapter</h2>
           <p>
-            Pair a failure with corrected evidence and a check others can run.
+            Pair an anonymized failure with corrected evidence and a reusable
+            check others can run offline.
           </p>
         </div>
         <Link to="/contribute" className="button subtle">
