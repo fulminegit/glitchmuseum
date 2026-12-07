@@ -86,3 +86,11 @@ class GlitchMuseum:
         return self._exchange(
             "import_universal", text=text, exhibitId=exhibit_id, format=fmt
         )
+
+    def guard_check(
+        self, contracts: list[dict[str, Any]], fixture: dict[str, Any]
+    ) -> dict[str, Any]:
+        return self._exchange("guard_check", contracts=contracts, fixture=fixture)
+
+    def independent_benchmark(self) -> dict[str, Any]:
+        return self._exchange("independent_benchmark")

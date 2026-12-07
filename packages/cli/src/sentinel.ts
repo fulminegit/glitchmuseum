@@ -1,23 +1,29 @@
-import { watch } from "node:fs";
+import { createHash } from "node:crypto";
+import { constants, watch } from "node:fs";
 import {
+  lstat,
   mkdir,
+  open,
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
-  stat,
   writeFile,
 } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   analyzeFixtureAnomalies,
   buildSafeSentinelReport,
+  clusterSentinelAnomalies,
+  compareSentinelSessions,
   createSentinelSessionRecord,
   importUniversalTrace,
   maxJsonBytes,
   mergeSentinelSessions,
   parseJson,
   validateFixture,
+  type AnomalyCategory,
   type AnomalySeverity,
   type Fixture,
   type SentinelSessionRecord,
@@ -31,11 +37,14 @@ export interface SentinelConfig {
   maxSessions: number;
   maxFileBytes: number;
   exhibitIdPrefix: string;
+  ignoreCategories: AnomalyCategory[];
+  minSeverity?: AnomalySeverity | undefined;
 }
 
 export interface SentinelFileCursor {
   mtimeMs: number;
   size: number;
+  contentHash: string;
   sessionHash: string;
 }
 
@@ -70,6 +79,17 @@ async function resolveAuthorizedDir(root: string, dirArg: string): Promise<{
       "Sentinel only monitors authorized directories inside the current working directory.",
     );
   }
+  const statInfo = await lstat(candidate).catch(
+    (err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT") return null;
+      throw err;
+    },
+  );
+  if (statInfo?.isSymbolicLink()) {
+    throw new Error(
+      "Sentinel refuses symbolic links or directory junctions as watched targets.",
+    );
+  }
   const real = await realpath(candidate).catch(
     (err: NodeJS.ErrnoException) => {
       if (err.code === "ENOENT") return candidate;
@@ -85,6 +105,72 @@ async function resolveAuthorizedDir(root: string, dirArg: string): Promise<{
   return { absolute: real, relativePath: rel };
 }
 
+/**
+ * Race-resistant bounded file read modeled on packages/cli/src/files.ts:
+ * rejects symlinks (O_NOFOLLOW), checks fstat size on the open handle,
+ * detects concurrent growth during read, and returns raw SHA-256 content hash.
+ */
+async function readBoundedFileSafe(
+  root: string,
+  fullPath: string,
+  limit: number,
+): Promise<{ text: string; size: number; mtimeMs: number; contentHash: string }> {
+  const entryStat = await lstat(fullPath);
+  if (entryStat.isSymbolicLink() || !entryStat.isFile()) {
+    throw new Error("Skipped non-regular file or symbolic link.");
+  }
+  const realFile = await realpath(fullPath);
+  if (!within(root, realFile)) {
+    throw new Error("Resolved trace file escapes the current working directory.");
+  }
+  const handle = await open(
+    realFile,
+    constants.O_RDONLY |
+      (constants.O_NONBLOCK ?? 0) |
+      (constants.O_NOFOLLOW ?? 0),
+  );
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > limit) {
+      throw new Error(`Skipped file larger than ${limit} bytes.`);
+    }
+    const buffer = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        offset,
+        buffer.length - offset,
+        offset,
+      );
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    if (offset > stat.size) {
+      throw new Error("Trace file changed concurrently during read.");
+    }
+    const slice = buffer.subarray(0, offset);
+    const contentHash =
+      "sha256:" + createHash("sha256").update(slice).digest("hex");
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(slice);
+    return { text, size: stat.size, mtimeMs: stat.mtimeMs, contentHash };
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Detects a likely in-progress partial write (unterminated trailing JSON object/array line). */
+function looksLikePartialWrite(text: string): boolean {
+  const trimmed = text.trimEnd();
+  if (!trimmed.length) return true;
+  const lines = trimmed.split(/\r?\n/);
+  const lastLine = lines[lines.length - 1]!.trim();
+  if (!lastLine) return false;
+  if (lastLine.startsWith("{") && !lastLine.endsWith("}")) return true;
+  if (lastLine.startsWith("[") && !lastLine.endsWith("]")) return true;
+  return false;
+}
+
 async function sentinelPaths() {
   const root = await realpath(process.cwd());
   const dir = join(root, sentinelDirName);
@@ -96,11 +182,25 @@ async function sentinelPaths() {
   };
 }
 
+async function writeAtomic(dir: string, targetPath: string, content: string) {
+  await mkdir(dir, { recursive: true });
+  const tempPath = `${targetPath}.tmp.${process.pid}.${Date.now()}`;
+  await writeFile(tempPath, content, "utf8");
+  await rename(tempPath, targetPath);
+}
+
 async function readConfig(configPath: string): Promise<SentinelConfig | null> {
   try {
     const raw = await readFile(configPath, "utf8");
     const parsed = parseJson(raw) as Partial<SentinelConfig>;
     if (!Array.isArray(parsed.watchedDirs)) return null;
+    const minSev =
+      parsed.minSeverity === "low" ||
+      parsed.minSeverity === "medium" ||
+      parsed.minSeverity === "high" ||
+      parsed.minSeverity === "critical"
+        ? parsed.minSeverity
+        : undefined;
     return {
       version: "1.0.0",
       enabled: parsed.enabled !== false,
@@ -121,6 +221,12 @@ async function readConfig(configPath: string): Promise<SentinelConfig | null> {
         /^GM-[0-9]{3,8}$/.test(parsed.exhibitIdPrefix)
           ? parsed.exhibitIdPrefix
           : "GM-900001",
+      ignoreCategories: Array.isArray(parsed.ignoreCategories)
+        ? (parsed.ignoreCategories.filter(
+            (x): x is AnomalyCategory => typeof x === "string",
+          ) as AnomalyCategory[])
+        : [],
+      ...(minSev && { minSeverity: minSev }),
     };
   } catch {
     return null;
@@ -163,9 +269,8 @@ async function readStore(storePath: string): Promise<SentinelStore> {
 }
 
 async function writeStore(dir: string, storePath: string, store: SentinelStore) {
-  await mkdir(dir, { recursive: true });
   store.updatedAt = new Date().toISOString();
-  await writeFile(storePath, JSON.stringify(store, null, 2) + "\n", "utf8");
+  await writeAtomic(dir, storePath, JSON.stringify(store, null, 2) + "\n");
 }
 
 function parseTraceOrFixture(
@@ -173,15 +278,22 @@ function parseTraceOrFixture(
   format: string,
   exhibitId: string,
 ): { fixture: Fixture; sourceFormat: string } {
-  // First check if file is already a validated GlitchSpec Fixture
   try {
     const parsed = parseJson(text);
     const asObj =
       typeof parsed === "object" && parsed !== null
         ? (parsed as Record<string, unknown>)
         : undefined;
-    if (asObj && asObj.schemaVersion === "1.0.0" && asObj.exhibitId && asObj.events) {
-      return { fixture: validateFixture(parsed), sourceFormat: "glitchspec-fixture" };
+    if (
+      asObj &&
+      asObj.schemaVersion === "1.0.0" &&
+      asObj.exhibitId &&
+      asObj.events
+    ) {
+      return {
+        fixture: validateFixture(parsed),
+        sourceFormat: "glitchspec-fixture",
+      };
     }
   } catch {
     // Fall through to universal trace importer (handles JSONL / provider formats)
@@ -216,10 +328,10 @@ export async function sentinelInit(options: {
     maxSessions: 200,
     maxFileBytes: maxJsonBytes,
     exhibitIdPrefix: "GM-900001",
+    ignoreCategories: [],
   };
   if (!options.dryRun) {
-    await mkdir(dir, { recursive: true });
-    await writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf8");
+    await writeAtomic(dir, configPath, JSON.stringify(config, null, 2) + "\n");
   }
   return {
     dryRun: Boolean(options.dryRun),
@@ -234,9 +346,7 @@ export async function sentinelScan(options: {
 }) {
   const { root, dir, configPath, storePath } = await sentinelPaths();
   const config = await readConfig(configPath);
-  const dirsToScan = options.dir
-    ? [options.dir]
-    : config?.watchedDirs ?? [];
+  const dirsToScan = options.dir ? [options.dir] : config?.watchedDirs ?? [];
   if (!dirsToScan.length) {
     throw new Error(
       "No authorized Sentinel directory configured. Run `glitchmuseum sentinel init --dir <subdir>` or pass `--dir <subdir>`.",
@@ -246,10 +356,13 @@ export async function sentinelScan(options: {
   const maxFileBytes = config?.maxFileBytes ?? maxJsonBytes;
   const maxSessions = config?.maxSessions ?? 200;
   const exhibitId = config?.exhibitIdPrefix ?? "GM-900001";
+  const ignoreCategories = config?.ignoreCategories ?? [];
+  const minSeverity = config?.minSeverity;
 
   const store = await readStore(storePath);
   const incoming: SentinelSessionRecord[] = [];
   const errors: { file: string; reason: string }[] = [];
+  const deferredPartialWrites: string[] = [];
   let filesScanned = 0;
   let unchangedSkipped = 0;
 
@@ -271,49 +384,55 @@ export async function sentinelScan(options: {
     }
 
     for (const entry of entries) {
-      if (!entry.isFile() || !traceExtension.test(entry.name)) continue;
+      if (entry.isSymbolicLink() || !entry.isFile() || !traceExtension.test(entry.name)) {
+        continue;
+      }
       const fullPath = join(resolved.absolute, entry.name);
-      const realFile = await realpath(fullPath);
-      if (!within(root, realFile)) continue;
-
-      const fileStat = await stat(realFile);
-      if (!fileStat.isFile()) continue;
-      const relKey = relative(root, realFile).replaceAll("\\", "/");
-      if (fileStat.size > maxFileBytes) {
+      const relKey = relative(root, fullPath).replaceAll("\\", "/");
+      let fileData;
+      try {
+        fileData = await readBoundedFileSafe(root, fullPath, maxFileBytes);
+      } catch (err) {
         errors.push({
           file: relKey,
-          reason: `Skipped file larger than ${maxFileBytes} bytes.`,
+          reason: err instanceof Error ? err.message : "Failed to read file safely.",
         });
         continue;
       }
 
+      // Check contentHash (catches same-size + same-mtime edits reliably!)
       const priorCursor = store.cursors[relKey];
-      if (
-        priorCursor &&
-        priorCursor.mtimeMs === fileStat.mtimeMs &&
-        priorCursor.size === fileStat.size
-      ) {
+      if (priorCursor && priorCursor.contentHash === fileData.contentHash) {
         unchangedSkipped += 1;
+        continue;
+      }
+
+      // Gracefully defer partial / in-flight writes without poisoning cursor
+      if (looksLikePartialWrite(fileData.text)) {
+        deferredPartialWrites.push(relKey);
         continue;
       }
 
       filesScanned += 1;
       try {
-        const text = await readFile(realFile, "utf8");
         const { fixture, sourceFormat } = parseTraceOrFixture(
-          text,
+          fileData.text,
           format,
           exhibitId,
         );
-        const analysis = analyzeFixtureAnomalies(fixture);
+        const analysis = analyzeFixtureAnomalies(fixture, {
+          ignoreCategories,
+          minSeverity,
+        });
         const record = createSentinelSessionRecord(analysis, {
           sourceFormat,
           sourceLabel: relKey,
         });
         incoming.push(record);
         store.cursors[relKey] = {
-          mtimeMs: fileStat.mtimeMs,
-          size: fileStat.size,
+          mtimeMs: fileData.mtimeMs,
+          size: fileData.size,
+          contentHash: fileData.contentHash,
           sessionHash: record.sessionHash,
         };
       } catch (err) {
@@ -333,11 +452,15 @@ export async function sentinelScan(options: {
     watchedDirs: dirsToScan,
     filesScanned,
     unchangedSkipped,
+    deferredPartialWrites,
     added: merged.added,
     duplicatesSkipped: merged.duplicatesSkipped,
     totalSessions: store.sessions.length,
     flaggedSessions: store.sessions.filter(
       (s) => s.status === "anomalies-detected",
+    ).length,
+    inconclusiveSessions: store.sessions.filter(
+      (s) => s.status === "inconclusive",
     ).length,
     errors,
     newRecords: incoming.map((r) => ({
@@ -391,7 +514,7 @@ export async function sentinelStart(options: {
       });
       watchers.push(watcher);
     } catch {
-      // Fall back cleanly to bounded polling if fs.watch is unavailable on the filesystem
+      // Fall back cleanly to bounded polling if fs.watch is unavailable
     }
   }
 
@@ -412,6 +535,10 @@ export async function sentinelStart(options: {
           format: options.format,
         });
         totalAdded += result.added;
+        if (result.deferredPartialWrites.length > 0) {
+          // Re-check deferred partial writes on the next cycle
+          dirty = true;
+        }
         for (const rec of result.newRecords) {
           if (rec.status === "anomalies-detected") {
             options.onAlert?.(
@@ -456,17 +583,23 @@ export async function sentinelStatus() {
   const { configPath, storePath } = await sentinelPaths();
   const config = await readConfig(configPath);
   const store = await readStore(storePath);
+  const clusters = clusterSentinelAnomalies(store.sessions);
   return {
     configured: config !== null,
     enabled: config?.enabled ?? false,
     state: store.state,
     watchedDirs: config?.watchedDirs ?? [],
     format: config?.format ?? "auto",
+    ignoreCategories: config?.ignoreCategories ?? [],
     maxSessions: config?.maxSessions ?? 200,
     totalSessions: store.sessions.length,
     flaggedSessions: store.sessions.filter(
       (s) => s.status === "anomalies-detected",
     ).length,
+    inconclusiveSessions: store.sessions.filter(
+      (s) => s.status === "inconclusive",
+    ).length,
+    recurringClusters: clusters.filter((c) => c.affectedSessions >= 2).length,
     totalAnomalies: store.sessions.reduce((sum, s) => sum + s.anomalyCount, 0),
     totalSafetyFindings: store.sessions.reduce(
       (sum, s) => sum + s.safetyCount,
@@ -474,6 +607,26 @@ export async function sentinelStatus() {
     ),
     updatedAt: store.updatedAt,
   };
+}
+
+export async function sentinelClusters() {
+  const { storePath } = await sentinelPaths();
+  const store = await readStore(storePath);
+  return {
+    totalSessions: store.sessions.length,
+    clusters: clusterSentinelAnomalies(store.sessions),
+  };
+}
+
+export async function sentinelDiffSessions(beforeId: string, afterId: string) {
+  const { storePath } = await sentinelPaths();
+  const store = await readStore(storePath);
+  const before = store.sessions.find((s) => s.id === beforeId);
+  const after = store.sessions.find((s) => s.id === afterId);
+  if (!before || !after) {
+    throw new Error("One or both Sentinel session IDs were not found in local history.");
+  }
+  return compareSentinelSessions(before, after);
 }
 
 export async function sentinelReport(options: {
@@ -491,9 +644,10 @@ export async function sentinelReport(options: {
       "# GlitchMuseum Sentinel Report",
       "",
       `- Generated: ${safe.generatedAt}`,
-      `- Sessions: ${safe.totals.sessions} (${safe.totals.flaggedSessions} flagged, ${safe.totals.cleanSessions} clean)`,
+      `- Sessions: ${safe.totals.sessions} (${safe.totals.flaggedSessions} flagged, ${safe.totals.inconclusiveSessions} inconclusive, ${safe.totals.cleanSessions} clean)`,
       `- Total anomalies: ${safe.totals.anomalies}`,
       `- Total safety findings: ${safe.totals.safetyFindings}`,
+      `- Recurring clusters: ${safe.clusters.length}`,
       "",
       ...safe.sessions.map(
         (s) =>

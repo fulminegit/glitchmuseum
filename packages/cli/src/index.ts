@@ -19,6 +19,7 @@ import {
   runAssertions,
   runChaosSuite,
   runDeterministicSuite,
+  runIndependentBenchmark,
   scanSensitive,
   simulatedProfiles,
   suggestEvidenceChecks,
@@ -37,8 +38,17 @@ import {
 } from "glitchmuseum-core";
 import { readLocalJson, readLocalTrace } from "./files.js";
 import { exchange } from "./bridge.js";
+import { runDoctor } from "./doctor.js";
+import {
+  guardAddContract,
+  guardCheck,
+  guardHistorySummary,
+  guardInit,
+} from "./guard.js";
 import { runInteractiveDemo, scaffoldProject } from "./onboarding.js";
 import {
+  sentinelClusters,
+  sentinelDiffSessions,
   sentinelInit,
   sentinelPurge,
   sentinelReport,
@@ -53,6 +63,8 @@ const help = `GlitchMuseum • offline agent reliability, Sentinel & regression 
 Usage:
   glitchmuseum demo [--json]
   glitchmuseum init [--dir <subdir>] [--ci] [--dry-run] [--force] [--json]
+  glitchmuseum doctor [--json]
+  glitchmuseum guard <init|add|check|history> [target] [--format auto|<fmt>] [--json]
   glitchmuseum list [--json]
   glitchmuseum show <exhibit-id> [--json]
   glitchmuseum validate <exhibit-or-bundle.json> [--json]
@@ -62,7 +74,7 @@ Usage:
   glitchmuseum suggest <before.json> <after.json> [--json]
   glitchmuseum synthesize <failing.json> [--corrected <file.json>] [--exhibit-id GM-900001] [--out <file.json>] [--dry-run] [--json]
   glitchmuseum safety <fixture.json> [--json]
-  glitchmuseum sentinel <init|scan|start|status|pause|resume|stop|report|purge> [options]
+  glitchmuseum sentinel <init|scan|start|status|clusters|diff|pause|resume|stop|report|purge> [options]
   glitchmuseum import-trace <format> <trace.json|trace.jsonl> <exhibit-id>
   glitchmuseum import-universal <trace.json|trace.jsonl> <exhibit-id> [--format auto|<fmt>] [--json]
   glitchmuseum import-otlp <trace.json> <exhibit-id> [--trace-id id]
@@ -75,7 +87,7 @@ Usage:
   glitchmuseum export <exhibit-id>
   glitchmuseum export-otlp <observed.json>
   glitchmuseum registry --json
-  glitchmuseum benchmark [--json]
+  glitchmuseum benchmark [--independent] [--json]
   glitchmuseum bridge
   glitchmuseum --help | --version
 
@@ -183,6 +195,7 @@ async function main() {
       out: { type: "string" },
       seed: { type: "string" },
       profile: { type: "string" },
+      independent: { type: "boolean" },
     },
   });
   const [command, subcommand, target] = positionals;
@@ -259,6 +272,80 @@ async function main() {
     return 0;
   }
 
+  // Doctor diagnostic (read-only)
+  if (command === "doctor" && positionals.length === 1) {
+    const diag = await runDoctor(await readCatalog());
+    if (values.json) output(diag);
+    else {
+      console.log(`GlitchMuseum Doctor (${diag.platform}) · ${diag.status.toUpperCase()}`);
+      for (const check of diag.checks) {
+        console.log(`  [${check.status.toUpperCase()}] ${check.name} — ${terminalText(check.detail)}`);
+      }
+    }
+    return 0;
+  }
+
+  // GlitchGuard baseline regression gate
+  if (command === "guard" && subcommand) {
+    switch (subcommand) {
+      case "init": {
+        const res = await guardInit((await readCatalog()).bundles, {
+          dryRun: values["dry-run"],
+          force: values.force,
+        });
+        if (values.json) output(res);
+        else
+          console.log(
+            `GlitchGuard baseline initialized (${res.configPath}) with ${res.contracts} pinned contract(s).`,
+          );
+        return 0;
+      }
+      case "add": {
+        if (!target) throw new Error("Provide a GlitchSpec bundle path: glitchmuseum guard add <bundle.json>");
+        const res = await guardAddContract(target);
+        if (values.json) output(res);
+        else
+          console.log(
+            `Pinned ${res.exhibitId} (${res.fingerprint.slice(0, 19)}…) to GlitchGuard baseline (${res.totalBaselineContracts} total).`,
+          );
+        return 0;
+      }
+      case "check": {
+        if (!target)
+          throw new Error("Provide an observed fixture or trace file: glitchmuseum guard check <file>");
+        const { result, safeReport } = await guardCheck(target, {
+          format: values.format,
+          record: !values["dry-run"],
+        });
+        if (values.json) output(safeReport);
+        else {
+          console.log(
+            `GlitchGuard (${result.capability}): ${result.run.status.toUpperCase()} — ${result.run.counts.passed}/${result.run.counts.contracts} contracts passed (newly regressed: ${result.run.counts.newlyRegressed}, recurring: ${result.recurringRegressions.length})`,
+          );
+          for (const c of result.run.contracts) {
+            console.log(
+              `  [${c.status.toUpperCase()}] #${c.contractNumber} ${c.exhibitId} (${c.passedChecks}/${c.totalChecks}) · ${c.transition}`,
+            );
+          }
+        }
+        return result.run.status === "pass" ? 0 : 1;
+      }
+      case "history": {
+        const hist = await guardHistorySummary();
+        if (values.json) output(hist);
+        else
+          console.log(
+            `GlitchGuard history: configured=${hist.configured} · baseline=${hist.baselineContracts} contract(s) · runs=${hist.totalRuns}`,
+          );
+        return 0;
+      }
+      default:
+        throw new Error(
+          "Unknown guard subcommand. Use init, add, check, or history.",
+        );
+    }
+  }
+
   // Sentinel CLI
   if (command === "sentinel" && subcommand) {
     switch (subcommand) {
@@ -324,7 +411,31 @@ async function main() {
         if (values.json) output(status);
         else
           console.log(
-            `Sentinel: ${status.state.toUpperCase()} · configured=${status.configured} · sessions=${status.totalSessions} (flagged=${status.flaggedSessions}, anomalies=${status.totalAnomalies}, safety=${status.totalSafetyFindings})`,
+            `Sentinel: ${status.state.toUpperCase()} · configured=${status.configured} · sessions=${status.totalSessions} (flagged=${status.flaggedSessions}, inconclusive=${status.inconclusiveSessions}, clusters=${status.recurringClusters}, anomalies=${status.totalAnomalies}, safety=${status.totalSafetyFindings})`,
+          );
+        return 0;
+      }
+      case "clusters": {
+        const res = await sentinelClusters();
+        if (values.json) output(res);
+        else if (!res.clusters.length) console.log("No anomaly clusters recorded.");
+        else
+          for (const c of res.clusters) {
+            console.log(
+              `  [${c.highestSeverity.toUpperCase()}] ${c.category} (${c.classification}) · ${c.occurrences}x across ${c.affectedSessions} session(s)`,
+            );
+          }
+        return 0;
+      }
+      case "diff": {
+        const afterSessionId = positionals[3];
+        if (!target || !afterSessionId)
+          throw new Error("Usage: glitchmuseum sentinel diff <session-a> <session-b>");
+        const diff = await sentinelDiffSessions(target, afterSessionId);
+        if (values.json) output(diff);
+        else
+          console.log(
+            `Sentinel diff ${diff.beforeSessionId} -> ${diff.afterSessionId}: ${diff.statusTransition} (new: ${diff.newCategories.join(", ") || "none"}, resolved: ${diff.resolvedCategories.join(", ") || "none"})`,
           );
         return 0;
       }
@@ -403,7 +514,7 @@ async function main() {
         `Synthesized ${result.exhibitId}: ${result.rules.length} rule(s) from ${result.anomalies.length} anomaly(s).`,
       );
       console.log(
-        `Verification: failing=${result.verification.failing.status.toUpperCase()} corrected=${result.verification.corrected.status.toUpperCase()} proofValid=${result.verification.proofValid}`,
+        `Verification (${result.verification.verificationTier}): failing=${result.verification.failing.status.toUpperCase()} corrected=${result.verification.corrected.status.toUpperCase()} · ${result.verification.verificationNote}`,
       );
       if (writtenPath) console.log("Saved contract bundle to " + writtenPath);
     }
@@ -658,6 +769,21 @@ async function main() {
     return 0;
   }
   if (command === "benchmark" && positionals.length === 1) {
+    if (values.independent) {
+      const indep = runIndependentBenchmark();
+      if (values.json) output(indep);
+      else {
+        console.log(
+          `Independent Held-Out Benchmark (${indep.totalCases} cases): P=${indep.metrics.precision.toFixed(3)} R=${indep.metrics.recall.toFixed(3)} F1=${indep.metrics.f1.toFixed(3)} FP=${indep.metrics.falsePositives} FN=${indep.metrics.falseNegatives} Abstain=${Math.round(indep.metrics.abstentionRate * 100)}%`,
+        );
+        for (const pt of indep.scalability) {
+          console.log(
+            `  Scale ${pt.label.padEnd(6)} (${pt.eventCount} events): import=${pt.importMs.toFixed(2)}ms analysis=${pt.analysisMs.toFixed(2)}ms synth=${pt.synthesisMs.toFixed(2)}ms`,
+          );
+        }
+      }
+      return 0;
+    }
     const results = benchmarkCatalog((await readCatalog()).bundles);
     const count = results.filter(({ detected }) => detected).length;
     if (values.json) output({ samples: 7, count, cases: results });

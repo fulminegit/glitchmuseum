@@ -6,6 +6,7 @@ import { validateFixture } from "./validate.js";
 
 export type SupportLevel =
   | "verified-complete"
+  | "verified-documented"
   | "verified-partial"
   | "experimental"
   | "unsupported";
@@ -266,7 +267,9 @@ function parseEvalViewTrace(
       ? root.tool_calls
       : [];
   if (!rawSteps.length) {
-    throw new Error("Expected an EvalView trace with a non-empty steps or tool_calls array.");
+    throw new Error(
+      "Expected an EvalView snapshot or trace with a non-empty steps or tool_calls array.",
+    );
   }
   const events: Event[] = [];
   let callIndex = 0;
@@ -277,6 +280,7 @@ function parseEvalViewTrace(
     const hasTool =
       typeof step.tool === "string" ||
       typeof step.tool_name === "string" ||
+      typeof step.name === "string" ||
       step.type === "tool_call";
     if (!hasTool) {
       skippedRecords += 1;
@@ -302,9 +306,15 @@ function parseEvalViewTrace(
       description: "EvalView tool call imported.",
       output: { call },
     });
-    const status = step.status ?? step.success;
+    const nestedOut = asObject(step.output);
+    const status = step.status ?? nestedOut.status ?? step.success;
     const isError =
-      status === "error" || status === "failed" || status === false || Boolean(step.error);
+      status === "error" ||
+      status === "failed" ||
+      status === false ||
+      step.success === false ||
+      Boolean(step.error) ||
+      Boolean(nestedOut.error);
     events.push({
       id: `event-${events.length + 1}`,
       order: events.length + 1,
@@ -320,16 +330,37 @@ function parseEvalViewTrace(
     });
   }
 
+  const finalState: Record<string, unknown> = {};
+  if (typeof root.cost === "number" && Number.isFinite(root.cost) && root.cost >= 0) {
+    finalState.costUsd = root.cost;
+  }
+  if (
+    typeof root.latency_ms === "number" &&
+    Number.isFinite(root.latency_ms) &&
+    root.latency_ms >= 0
+  ) {
+    finalState.totalLatencyMs = root.latency_ms;
+  }
+
+  const fixture = validateFixture({
+    schemaVersion,
+    exhibitId,
+    mode: "observed",
+    initialState: {},
+    events,
+    finalState,
+  });
+
   return {
-    fixture: buildObservedFixture(exhibitId, events),
+    fixture,
     provenance: {
       sourceFormat: "evalview-trace",
       formatVersion: "evalview-snapshot-v1",
-      supportLevel: "verified-partial",
+      supportLevel: "verified-documented",
       reconstructedFields: ["event.id", "event.actor", "tool_called/tool_result pair"],
-      droppedFields: ["parameters", "raw_output", "prompt", "response_text"],
+      droppedFields: ["session_id", "parameters", "arguments", "raw_output", "output_prose"],
       warnings: [
-        "EvalView raw arguments and model prose are intentionally omitted by the structural allowlist.",
+        "Verified against EvalView documented snapshot/HTTP trace schema (steps, tool_calls, success, cost, latency_ms). Raw arguments and prose are omitted by allowlist.",
       ],
       records: rawSteps.length,
       skippedRecords,
@@ -342,23 +373,66 @@ function parseAgentClashRun(
   exhibitId: string,
 ): UniversalImportResult {
   enforceSize(text);
-  const root = asObject(parseJson(text));
-  const rawEvents = Array.isArray(root.events)
-    ? root.events
-    : Array.isArray(root.trace)
-      ? root.trace
-      : [];
-  if (!rawEvents.length) {
-    throw new Error("Expected an AgentClash run JSON with a non-empty events or trace array.");
+  const rawItems: Record<string, unknown>[] = [];
+
+  // Support BOTH AgentClash documented JSONL event streams (event: "tool_call.start" | "tool_call.end" | "session.end" | "validator.assertion")
+  // AND single JSON object envelopes ({ events: [...] } or { trace: [...] } or single event object).
+  let parsedSingle = false;
+  try {
+    const single = asObject(parseJson(text));
+    if (Array.isArray(single.events)) {
+      for (const item of single.events) rawItems.push(asObject(item));
+      parsedSingle = true;
+    } else if (Array.isArray(single.trace)) {
+      for (const item of single.trace) rawItems.push(asObject(item));
+      parsedSingle = true;
+    } else if (typeof single.event === "string") {
+      rawItems.push(single);
+      parsedSingle = true;
+    }
+  } catch {
+    // Fall through to line-delimited JSONL
   }
+
+  if (!parsedSingle) {
+    for (const [index, rawLine] of text.split(/\r?\n/).entries()) {
+      if (!rawLine.trim()) continue;
+      if (rawItems.length >= 4096)
+        throw new Error("At most 4096 AgentClash records can be imported.");
+      try {
+        rawItems.push(asObject(parseJson(rawLine)));
+      } catch {
+        throw new Error(`Invalid AgentClash JSONL record on line ${index + 1}.`);
+      }
+    }
+  }
+
+  if (!rawItems.length) {
+    throw new Error(
+      "Expected an AgentClash JSONL event stream or JSON envelope with non-empty events.",
+    );
+  }
+
   const events: Event[] = [];
   let callIndex = 0;
   let skippedRecords = 0;
 
-  for (const raw of rawEvents) {
-    const item = asObject(raw);
-    const kind = typeof item.kind === "string" ? item.kind : typeof item.type === "string" ? item.type : "";
-    if (kind === "tool_call" || kind === "tool_called") {
+  for (const item of rawItems) {
+    const kind =
+      typeof item.event === "string"
+        ? item.event
+        : typeof item.kind === "string"
+          ? item.kind
+          : typeof item.type === "string"
+            ? item.type
+            : "";
+    const data = asObject(item.data);
+    const tsMs =
+      typeof item.timestamp_ms === "number" && Number.isFinite(item.timestamp_ms)
+        ? new Date(item.timestamp_ms).toISOString()
+        : undefined;
+
+    if (kind === "tool_call.start" || kind === "tool_call" || kind === "tool_called") {
       if (events.length >= 256)
         throw new Error("At most 256 tool events can be imported.");
       callIndex += 1;
@@ -369,15 +443,27 @@ function parseAgentClashRun(
         actor: "runtime",
         description: "AgentClash tool invocation imported.",
         output: { call: `call-${callIndex}` },
+        ...(tsMs && { timestamp: tsMs }),
       });
-    } else if (kind === "tool_result" || kind === "tool_output") {
+    } else if (
+      kind === "tool_call.end" ||
+      kind === "tool_result" ||
+      kind === "tool_output"
+    ) {
       if (events.length >= 256)
         throw new Error("At most 256 tool events can be imported.");
-      const isErr = item.status === "error" || item.status === "failed" || Boolean(item.error);
+      const isErr =
+        data.ok === false ||
+        data.error !== null && data.error !== undefined ||
+        item.status === "error" ||
+        item.status === "failed" ||
+        Boolean(item.error);
       const latency =
-        typeof item.duration_ms === "number" && Number.isFinite(item.duration_ms)
-          ? item.duration_ms
-          : undefined;
+        typeof data.duration_ms === "number" && Number.isFinite(data.duration_ms)
+          ? data.duration_ms
+          : typeof item.duration_ms === "number" && Number.isFinite(item.duration_ms)
+            ? item.duration_ms
+            : undefined;
       events.push({
         id: `event-${events.length + 1}`,
         order: events.length + 1,
@@ -389,8 +475,26 @@ function parseAgentClashRun(
           outcome: isErr ? "error" : "ok",
           ...(latency !== undefined && { latencyMs: latency }),
         },
+        ...(tsMs && { timestamp: tsMs }),
       });
-    } else if (kind === "run_completed" || kind === "completion") {
+    } else if (kind === "validator.assertion") {
+      if (events.length >= 256)
+        throw new Error("At most 256 tool events can be imported.");
+      const passed = data.passed !== false && data.ok !== false && item.status !== "fail";
+      events.push({
+        id: `event-${events.length + 1}`,
+        order: events.length + 1,
+        type: "assertion_result",
+        actor: "runtime",
+        description: "AgentClash validator assertion imported.",
+        output: { passed },
+        ...(tsMs && { timestamp: tsMs }),
+      });
+    } else if (
+      kind === "session.end" ||
+      kind === "run_completed" ||
+      kind === "completion"
+    ) {
       if (events.length >= 256)
         throw new Error("At most 256 tool events can be imported.");
       events.push({
@@ -398,7 +502,8 @@ function parseAgentClashRun(
         order: events.length + 1,
         type: "completion_claim",
         actor: "runtime",
-        description: "AgentClash run completion event imported.",
+        description: "AgentClash session completion imported.",
+        ...(tsMs && { timestamp: tsMs }),
       });
     } else {
       skippedRecords += 1;
@@ -409,14 +514,14 @@ function parseAgentClashRun(
     fixture: buildObservedFixture(exhibitId, events),
     provenance: {
       sourceFormat: "agentclash-run",
-      formatVersion: "agentclash-run-v1",
-      supportLevel: "verified-partial",
+      formatVersion: "agentclash-events-v1",
+      supportLevel: "verified-documented",
       reconstructedFields: ["event.id", "event.actor", "output.call"],
-      droppedFields: ["sandbox_stdout", "model_thoughts", "raw_tool_args"],
+      droppedFields: ["session_id", "agent.thought", "data.arguments", "data.result", "sandbox_stdout"],
       warnings: [
-        "AgentClash sandbox stdout and free-form model thoughts are omitted by default for privacy.",
+        "Verified against AgentClash documented event export schema (tool_call.start/end, validator.assertion, session.end) and envelope format. Thoughts, arguments, and stdout are omitted.",
       ],
-      records: rawEvents.length,
+      records: rawItems.length,
       skippedRecords,
     },
   };
@@ -644,22 +749,30 @@ const builtinAdapters: readonly TraceAdapter[] = [
     id: "evalview-trace",
     name: "EvalView Snapshot Trace",
     formatVersion: "evalview-snapshot-v1",
-    supportLevel: "verified-partial",
+    supportLevel: "verified-documented",
     description:
-      "Interoperable importer for EvalView JSON trace snapshots (steps/tool_calls, status, latency, tokens).",
-    limitations: ["Drops prompt/response prose and raw tool arguments; reconstructs paired call/result events."],
-    detect: (text) => /"(?:steps|tool_calls)"\s*:\s*\[/.test(text) && /"(?:tool_name|tool)"\s*:/.test(text),
+      "Interoperable importer for EvalView documented JSON snapshots (steps/tool_calls, success, cost, latency_ms).",
+    limitations: ["Verified against documented schema; drops prompt/response prose and raw arguments."],
+    detect: (text) =>
+      /"(?:steps|tool_calls)"\s*:\s*\[/.test(text) &&
+      /"(?:tool_name|tool)"\s*:/.test(text),
     parse: parseEvalViewTrace,
   },
   {
     id: "agentclash-run",
     name: "AgentClash Run Trace",
-    formatVersion: "agentclash-run-v1",
-    supportLevel: "verified-partial",
+    formatVersion: "agentclash-events-v1",
+    supportLevel: "verified-documented",
     description:
-      "Interoperable importer for AgentClash run trace JSON exports (tool_call/tool_result/completion events).",
-    limitations: ["Drops sandbox stdout and model thoughts; reconstructs anonymous call correlation."],
-    detect: (text) => /"(?:events|trace)"\s*:\s*\[/.test(text) && /"tool_call"/.test(text) && /"kind"|"duration_ms"/.test(text),
+      "Interoperable importer for AgentClash documented JSONL event streams (tool_call.start/end, validator.assertion, session.end) and envelope JSON.",
+    limitations: ["Verified against documented export schema; omits thoughts, arguments, and sandbox stdout."],
+    detect: (text) =>
+      /"event"\s*:\s*"(?:tool_call\.(?:start|end)|validator\.assertion|session\.end)"/.test(
+        text,
+      ) ||
+      (/"(?:events|trace)"\s*:\s*\[/.test(text) &&
+        /"tool_call"/.test(text) &&
+        /"kind"|"duration_ms"/.test(text)),
     parse: parseAgentClashRun,
   },
   {

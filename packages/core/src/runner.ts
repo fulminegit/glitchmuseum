@@ -343,3 +343,54 @@ export function runDeterministicSuite(
     leaderboard,
   };
 }
+
+/**
+ * Documented contract for integrating externally executed coding-agent runs
+ * (e.g., Claude Code, Codex CLI, Gemini CLI captured inside an OS container/VM)
+ * without GlitchMuseum invoking shell commands or holding provider credentials.
+ */
+export interface ExternalRunAdapter {
+  readonly id: string;
+  readonly agentName: string;
+  readonly isolationDeclaration: "external-user-managed" | "external-container-sandbox";
+  toObservedFixture(rawCapture: string, exhibitId: string): Fixture;
+}
+
+export interface ExternalRunEvaluation {
+  format: "glitchmuseum-external-run-v1";
+  adapterId: string;
+  agentName: string;
+  isolation: ExternalRunAdapter["isolationDeclaration"];
+  exhibitId: string;
+  verdict: Report["status"];
+  report: Report;
+  analysis: SentinelAnalysis;
+  note: string;
+}
+
+/** Evaluates a trace captured externally via a documented ExternalRunAdapter. */
+export function evaluateExternalRun(
+  adapter: ExternalRunAdapter,
+  rawCapture: string,
+  bundleInput: unknown,
+): ExternalRunEvaluation {
+  const bundle = validateBundle(bundleInput);
+  const fixture = validateFixture({
+    ...adapter.toObservedFixture(rawCapture, bundle.exhibit.id),
+    exhibitId: bundle.exhibit.id,
+    mode: "observed",
+  });
+  const report = runAssertions(bundle, fixture);
+  const analysis = analyzeFixtureAnomalies(fixture);
+  return {
+    format: "glitchmuseum-external-run-v1",
+    adapterId: adapter.id,
+    agentName: adapter.agentName,
+    isolation: adapter.isolationDeclaration,
+    exhibitId: bundle.exhibit.id,
+    verdict: report.status,
+    report,
+    analysis,
+    note: "Evaluated offline from externally supplied capture. GlitchMuseum did not invoke the agent or verify host isolation.",
+  };
+}

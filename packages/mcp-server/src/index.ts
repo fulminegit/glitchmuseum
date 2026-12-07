@@ -7,8 +7,10 @@ import {
   analyzeActionSafety,
   analyzeFixtureAnomalies,
   compareEvidence,
+  evaluateGuardBaseline,
   parseJson,
   runAssertions,
+  summarizeGuardReport,
   summarizeSafetyReport,
   suggestEvidenceChecks,
   synthesizeRegressionContract,
@@ -199,6 +201,11 @@ serveStdio(() => {
           exhibitId: synth.exhibitId,
           ruleCount: synth.rules.length,
           proofValid: synth.verification.proofValid,
+          verificationTier: synth.verification.verificationTier,
+          level1StructuralValid: synth.verification.level1StructuralValid,
+          level2SyntheticTwinVerified: synth.verification.level2SyntheticTwinVerified,
+          level3IndependentObservedVerified:
+            synth.verification.level3IndependentObservedVerified,
           failingVerdict: synth.verification.failing.status,
           correctedVerdict: synth.verification.corrected.status,
           fingerprint: synth.bundle.exhibit.fingerprint,
@@ -210,6 +217,27 @@ serveStdio(() => {
           })),
         };
       }),
+  );
+  server.registerTool(
+    "guard_check",
+    {
+      description:
+        "Evaluate an observed fixture against one or more approved baseline contract bundles. Returns a privacy-safe allowlisted GlitchGuard summary.",
+      inputSchema: z.strictObject({
+        contracts: z.array(jsonText).min(1).max(32),
+        fixture: jsonText,
+      }),
+      annotations,
+    },
+    async ({ contracts, fixture }) =>
+      checked(() =>
+        summarizeGuardReport(
+          evaluateGuardBaseline(
+            contracts.map((c) => parseJson(c)),
+            parseJson(fixture),
+          ),
+        ),
+      ),
   );
   return server;
 });

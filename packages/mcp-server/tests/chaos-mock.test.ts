@@ -17,6 +17,7 @@ test("MCP server exposes v0.4.0 Sentinel/Safety/F2T tools and resists malformed/
     expect(names).toContain("analyze_anomalies");
     expect(names).toContain("analyze_safety");
     expect(names).toContain("synthesize_contract");
+    expect(names).toContain("guard_check");
 
     const failingFixture = JSON.parse(
       readFileSync(

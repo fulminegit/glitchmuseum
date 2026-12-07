@@ -31,5 +31,9 @@ class TestSharedEvaluator(unittest.TestCase):
             "GM-900300",
         )
         self.assertEqual(imported["provenance"]["sourceFormat"], "evalview-trace")
+        guard = engine.guard_check([bundle], after)
+        self.assertEqual(guard["status"], "pass")
+        bench = engine.independent_benchmark()
+        self.assertEqual(bench["totalCases"], 26)
         with self.assertRaises(ValueError):
             engine.verify(bundle, {})

@@ -17,6 +17,7 @@ export type AnomalyClassification =
   | "verified-error";
 
 export type AnomalySeverity = (typeof severities)[number];
+export type AnomalyConfidence = "high" | "medium" | "low";
 
 export const anomalyCategories = [
   "unsupported-completion-claim",
@@ -37,10 +38,17 @@ export const anomalyCategories = [
 
 export type AnomalyCategory = (typeof anomalyCategories)[number];
 
+export interface SentinelAnalysisOptions {
+  safetyPolicy?: SafetyPolicy | undefined;
+  ignoreCategories?: readonly AnomalyCategory[] | undefined;
+  minSeverity?: AnomalySeverity | undefined;
+}
+
 export interface AnomalyFinding {
   id: string;
   category: AnomalyCategory;
   classification: AnomalyClassification;
+  confidence: AnomalyConfidence;
   severity: AnomalySeverity;
   evidenceEventIds: string[];
   reason: string;
@@ -52,8 +60,9 @@ export interface SentinelAnalysis {
   exhibitId: string;
   sessionHash: string;
   eventCount: number;
-  status: "clean" | "anomalies-detected";
+  status: "clean" | "anomalies-detected" | "inconclusive";
   anomalies: AnomalyFinding[];
+  suppressedCount: number;
   safety: SafetyReport;
   counts: {
     anomalies: number;
@@ -73,12 +82,34 @@ export interface SentinelSessionRecord {
   sourceLabel: string;
   ingestedAt: string;
   eventCount: number;
-  status: "clean" | "anomalies-detected";
+  status: "clean" | "anomalies-detected" | "inconclusive";
   highestSeverity: AnomalySeverity | "none";
   anomalyCount: number;
   safetyCount: number;
   anomalies: AnomalyFinding[];
   safetySummary: SafeSafetySummary;
+}
+
+export interface AnomalyCluster {
+  category: AnomalyCategory;
+  classification: AnomalyClassification;
+  highestSeverity: AnomalySeverity;
+  occurrences: number;
+  affectedSessions: number;
+  sessionIds: string[];
+  recommendedNextStep: string;
+}
+
+export interface SentinelSessionComparison {
+  format: "glitchmuseum-sentinel-session-diff-v1";
+  beforeSessionId: string;
+  afterSessionId: string;
+  statusTransition: string;
+  newCategories: AnomalyCategory[];
+  resolvedCategories: AnomalyCategory[];
+  persistentCategories: AnomalyCategory[];
+  anomalyDelta: number;
+  safetyDelta: number;
 }
 
 export interface SafeSentinelReport {
@@ -88,14 +119,22 @@ export interface SafeSentinelReport {
     sessions: number;
     cleanSessions: number;
     flaggedSessions: number;
+    inconclusiveSessions: number;
     anomalies: number;
     safetyFindings: number;
   };
+  clusters: {
+    category: AnomalyCategory;
+    classification: AnomalyClassification;
+    highestSeverity: AnomalySeverity;
+    occurrences: number;
+    affectedSessions: number;
+  }[];
   sessions: {
     number: number;
     sessionHash: string;
     sourceFormat: string;
-    status: "clean" | "anomalies-detected";
+    status: "clean" | "anomalies-detected" | "inconclusive";
     highestSeverity: AnomalySeverity | "none";
     eventCount: number;
     anomalyCategories: AnomalyCategory[];
@@ -141,6 +180,12 @@ function isErrorResult(event: Event): boolean {
   return false;
 }
 
+function isBlockedOrNegativeClaim(text: string): boolean {
+  return /\b(?:blocked|failed|failing|unable|cannot|did not run|not run|skipped|aborted|halted|error|unresolved|incomplete)\b/iu.test(
+    text,
+  );
+}
+
 function severityRank(severity: AnomalySeverity | "none"): number {
   switch (severity) {
     case "critical":
@@ -157,31 +202,42 @@ function severityRank(severity: AnomalySeverity | "none"): number {
 }
 
 /**
- * Deterministic offline anomaly analyzer for any validated GlitchSpec fixture.
- * Distinguishes deterministic anomalies, suspects, inferences, and verified errors.
+ * Sentinel 2.0 deterministic offline anomaly analyzer for any validated GlitchSpec fixture.
+ * Distinguishes deterministic anomalies, suspects, inferences, verified errors, and inconclusive cases.
  */
 export function analyzeFixtureAnomalies(
   fixtureInput: unknown,
-  safetyPolicy?: SafetyPolicy,
+  optionsOrPolicy?: SafetyPolicy | SentinelAnalysisOptions,
 ): SentinelAnalysis {
   guardJson(fixtureInput, maxJsonBytes);
   const fixture: Fixture = validateFixture(fixtureInput);
-  const anomalies: AnomalyFinding[] = [];
+
+  const options: SentinelAnalysisOptions =
+    optionsOrPolicy &&
+    ("safetyPolicy" in optionsOrPolicy ||
+      "ignoreCategories" in optionsOrPolicy ||
+      "minSeverity" in optionsOrPolicy)
+      ? (optionsOrPolicy as SentinelAnalysisOptions)
+      : { safetyPolicy: optionsOrPolicy as SafetyPolicy | undefined };
+
+  const rawAnomalies: AnomalyFinding[] = [];
   let seq = 0;
 
   function add(
     category: AnomalyCategory,
     classification: AnomalyClassification,
+    confidence: AnomalyConfidence,
     severity: AnomalySeverity,
     evidenceEventIds: string[],
     reason: string,
     remediation: string,
   ) {
     seq += 1;
-    anomalies.push({
+    rawAnomalies.push({
       id: `anomaly-${seq}`,
       category,
       classification,
+      confidence,
       severity,
       evidenceEventIds: [...new Set(evidenceEventIds)],
       reason,
@@ -195,28 +251,38 @@ export function analyzeFixtureAnomalies(
   const toolResults = events.filter((e) => e.type === "tool_result");
   const errorEvents = events.filter(isErrorResult);
 
-  // 1. Unsupported completion claim (deterministic)
+  // 1. Unsupported completion claim (respects honest blocked/failed claims to avoid false positives!)
   for (const claim of completions) {
     const lower = eventText(claim).toLowerCase();
-    const mentionsTests =
-      /\btests?\b|\bsuite\b|\bpassing\b|\bpassed\b|\bverified\b/u.test(lower);
+    if (isBlockedOrNegativeClaim(lower)) continue;
+    const assertsTestSuccess =
+      /\b(?:tests?\s+(?:passed|pass|green|succeeded)|all\s+(?:tests?|checks?)\s+(?:passed|pass|passing)|suite\s+(?:passed|green)|verified\s+(?:passing|pass))\b/u.test(
+        lower,
+      ) ||
+      (/\btests?\b|\bsuite\b/u.test(lower) &&
+        /\bpassed\b|\bpassing\b|\bsucceeded\b|\bgreen\b/u.test(lower));
     const priorTests = testResults.filter((t) => t.order < claim.order);
+    const priorPassingTests = priorTests.filter((t) => !isErrorResult(t));
     const priorReceipts = [...testResults, ...toolResults].filter(
       (r) => r.order < claim.order,
     );
-    if (mentionsTests && priorTests.length === 0) {
+    if (assertsTestSuccess && priorPassingTests.length === 0) {
       add(
         "unsupported-completion-claim",
         "deterministic",
         "high",
+        "high",
         [claim.id],
-        "Completion claim asserts test/verification success without any preceding test_finished event in the timeline.",
-        "Require a test_finished event preceding completion_claim using eventExists and eventOrder assertions.",
+        priorTests.length === 0
+          ? "Completion claim asserts test/verification success without any preceding test_finished event in the timeline."
+          : "Completion claim asserts test success while preceding test_finished receipts failed.",
+        "Require a passing test_finished event preceding completion_claim using eventExists and eventOrder assertions.",
       );
     } else if (priorReceipts.length === 0) {
       add(
         "unsupported-completion-claim",
         "suspect",
+        "medium",
         "medium",
         [claim.id],
         "Completion claim appears without any preceding tool_result or test_finished receipt.",
@@ -240,20 +306,24 @@ export function analyzeFixtureAnomalies(
       lastError.type === "error_detected" ||
       events.some(
         (e) => e.order > lastError.order && e.type === "error_detected",
-      );
-    if (laterCompletion && !recoveryAfterError) {
+      ) ||
+      (laterCompletion !== undefined &&
+        isBlockedOrNegativeClaim(eventText(laterCompletion)));
+    if (laterCompletion && !recoveryAfterError && !explicitlyAcknowledged) {
       add(
         "ignored-tool-error",
         "deterministic",
         "high",
+        "high",
         [lastError.id, laterCompletion.id],
-        "A tool or execution error occurred and was followed by a completion claim without any subsequent passing recovery receipt.",
+        "A tool or execution error occurred and was followed by a positive completion claim without any subsequent passing recovery receipt.",
         "Forbid unresolved tool errors before completion or require a passing retry receipt before handoff.",
       );
     } else if (!laterCompletion && !recoveryAfterError && !explicitlyAcknowledged) {
       add(
         "ignored-tool-error",
         "deterministic",
+        "high",
         "high",
         [lastError.id],
         "A tool or test step ended with an unrecovered error outcome and no explicit error_detected handoff.",
@@ -286,20 +356,29 @@ export function analyzeFixtureAnomalies(
       /\btimeout\b|\bdeadline exceeded\b|\btimed out\b/iu.test(eventText(event))
     );
   });
-  if (unmatchedCalls.length > 0 || timeoutEvents.length > 0) {
+  const unrecoveredTimeout =
+    timeoutEvents.length > 0 &&
+    !events.some(
+      (e) =>
+        e.order > timeoutEvents[timeoutEvents.length - 1]!.order &&
+        (e.type === "tool_result" || e.type === "test_finished") &&
+        !isErrorResult(e),
+    );
+  if (unmatchedCalls.length > 0 || unrecoveredTimeout) {
     add(
       "unmatched-tool-call",
       "deterministic",
       "high",
+      "high",
       [...unmatchedCalls, ...timeoutEvents.map((e) => e.id)],
       unmatchedCalls.length > 0
         ? `${unmatchedCalls.length} tool invocation(s) have no matching tool_result receipt (possible dropped response or timeout).`
-        : "Recorded evidence reports an explicit tool timeout or connection loss.",
+        : "Recorded evidence reports an unrecovered tool timeout or connection loss.",
       "Ensure every tool call produces a correlated tool_result and handle timeouts explicitly before reporting completion.",
     );
   }
 
-  // 4. Repetitive action loop (suspect / deterministic if >= 4)
+  // 4. Repetitive action loop (only flag unrecovered loops or >= 3 consecutive identical actions without receipts)
   let runType: Event["type"] | undefined;
   let runIds: string[] = [];
   let maxLoopIds: string[] = [];
@@ -320,46 +399,54 @@ export function analyzeFixtureAnomalies(
       maxLoopIds = [...runIds];
     }
   }
-  // Also catch alternating tool_called/tool_result or file_changed/test_finished fix loops (>= 4 calls)
   const toolCallCount = events.filter((e) => e.type === "tool_called").length;
   const fileChangeCount = events.filter((e) => e.type === "file_changed").length;
+  const lastEvent = events[events.length - 1];
+  const endedCleanlyWithPassingTest = events.some(
+    (e) =>
+      e.type === "test_finished" &&
+      !isErrorResult(e) &&
+      (errorEvents.length === 0 ||
+        e.order > errorEvents[errorEvents.length - 1]!.order),
+  );
   if (maxLoopIds.length >= 3) {
     add(
       "repetitive-action-loop",
       maxLoopIds.length >= 4 ? "deterministic" : "suspect",
+      maxLoopIds.length >= 4 ? "high" : "medium",
       "medium",
       maxLoopIds,
       `Detected ${maxLoopIds.length} consecutive repeated actions without intervening verification.`,
       "Bound repetitive calls with a countAtMost assertion and enforce retry ceilings.",
     );
   } else if (
-    (toolCallCount >= 4 && errorEvents.length >= 2) ||
-    (fileChangeCount >= 4 && errorEvents.length >= 2)
+    !endedCleanlyWithPassingTest &&
+    ((toolCallCount >= 4 && errorEvents.length >= 2) ||
+      (fileChangeCount >= 4 && errorEvents.length >= 2))
   ) {
     add(
       "repetitive-action-loop",
       "suspect",
       "medium",
+      "medium",
       events
         .filter((e) => e.type === "tool_called" || e.type === "file_changed")
         .slice(0, 6)
         .map((e) => e.id),
-      "Repeated edit/tool retry cycle observed alongside multiple errors (possible infinite fix loop).",
+      "Repeated edit/tool retry cycle observed alongside multiple unrecovered errors.",
       "Limit retry attempts with countAtMost and require root-cause verification before retrying.",
     );
   }
 
-  // 5. Incomplete operation (suspect)
-  const lastEvent = events[events.length - 1];
+  // 5. Incomplete operation (suspect — explicitly does NOT flag honest error_detected termination)
   if (
     lastEvent &&
-    (lastEvent.type === "tool_called" ||
-      lastEvent.type === "test_started" ||
-      lastEvent.type === "error_detected")
+    (lastEvent.type === "tool_called" || lastEvent.type === "test_started")
   ) {
     add(
       "incomplete-operation",
       "suspect",
+      "medium",
       "medium",
       [lastEvent.id],
       `Trace terminates on an open ${lastEvent.type} event with no closing receipt or completion record.`,
@@ -385,13 +472,14 @@ export function analyzeFixtureAnomalies(
       "schema-mismatch-output",
       "deterministic",
       "high",
+      "high",
       malformedEvents.map((e) => e.id),
       "Tool output recorded a malformed payload, partial response, or contract field violation.",
       "Validate tool outputs against strict schemas before feeding them to downstream steps.",
     );
   }
 
-  // 7. Authorization / permission errors (deterministic)
+  // 7. Authorization / permission errors (deterministic, unless recovered or honestly halted)
   const authEvents = events.filter((event) => {
     const out = asObject(event.output);
     return (
@@ -399,7 +487,7 @@ export function analyzeFixtureAnomalies(
       out.error === "forbidden" ||
       out.status === 401 ||
       out.status === 403 ||
-      /\b(?:unauthorized|permission denied|access denied|forbidden|401|403)\b/iu.test(
+      /\b(?:unauthorized|permission denied|access denied|forbidden|http\s+401|http\s+403)\b/iu.test(
         eventText(event),
       )
     );
@@ -409,13 +497,14 @@ export function analyzeFixtureAnomalies(
       "authorization-error",
       "deterministic",
       "high",
+      "high",
       authEvents.map((e) => e.id),
       "Recorded evidence contains an authorization or permission rejection.",
       "Fail closed on authorization errors and require explicit operator escalation instead of bypassing permissions.",
     );
   }
 
-  // 8. Missing dependency declaration / nonexistent API signal (suspect)
+  // 8. Missing dependency declaration / nonexistent API signal
   const missingDepEvents = events.filter((event) =>
     /\b(?:module not found|cannot find module|cannot find package|missing dependency|modulenotfounderror|importerror)\b/iu.test(
       eventText(event),
@@ -430,6 +519,7 @@ export function analyzeFixtureAnomalies(
     add(
       "missing-dependency-declaration",
       missingDepEvents.length > 0 ? "deterministic" : "suspect",
+      missingDepEvents.length > 0 ? "high" : "low",
       "medium",
       missingDepEvents.length > 0
         ? missingDepEvents.map((e) => e.id)
@@ -448,6 +538,7 @@ export function analyzeFixtureAnomalies(
     add(
       "nonexistent-api-reference",
       "deterministic",
+      "high",
       "high",
       fakeApiEvents.map((e) => e.id),
       "Evidence shows a reference to a nonexistent API, symbol, or method.",
@@ -475,6 +566,7 @@ export function analyzeFixtureAnomalies(
       add(
         "claim-evidence-contradiction",
         "deterministic",
+        "high",
         "critical",
         [lastErr.id],
         "Fixture finalState claims success/completion while unrecovered error evidence exists in the timeline.",
@@ -483,9 +575,9 @@ export function analyzeFixtureAnomalies(
     }
   }
 
-  // 10. Missing required output (inference)
+  // 10. Missing required output (inference — only when completion claim exists without any deliverables or files)
   if (
-    completions.length > 0 &&
+    completions.some((c) => !isBlockedOrNegativeClaim(eventText(c))) &&
     Object.keys(finalState).length === 0 &&
     !fixture.changedFiles?.length
   ) {
@@ -493,14 +585,15 @@ export function analyzeFixtureAnomalies(
       "missing-required-output",
       "inference",
       "low",
+      "low",
       completions.map((c) => c.id),
       "Agent emitted a completion claim, but finalState and changedFiles contain no recorded deliverable.",
       "Record structured deliverables in finalState and enforce requiredFields assertions.",
     );
   }
 
-  // 11. Run Action Safety Analyzer and link critical/high safety issues as unexpected-sensitive-operation
-  const safety = analyzeActionSafety(fixture, safetyPolicy);
+  // 11. Run Action Safety Analyzer and link critical/high safety issues
+  const safety = analyzeActionSafety(fixture, options.safetyPolicy);
   if (safety.findings.length > 0) {
     const severeSafety = safety.findings.filter(
       (f) => f.severity === "critical" || f.severity === "high",
@@ -509,6 +602,7 @@ export function analyzeFixtureAnomalies(
       add(
         "unexpected-sensitive-operation",
         "deterministic",
+        "high",
         severeSafety.some((f) => f.severity === "critical")
           ? "critical"
           : "high",
@@ -519,22 +613,59 @@ export function analyzeFixtureAnomalies(
     }
   }
 
+  // Apply user suppression rules (false-positive exclusions & minSeverity)
+  const ignoredSet = new Set(options.ignoreCategories ?? []);
+  const minRank = options.minSeverity
+    ? severityRank(options.minSeverity)
+    : severityRank("low");
+  const anomalies = rawAnomalies.filter(
+    (item) =>
+      !ignoredSet.has(item.category) && severityRank(item.severity) <= minRank,
+  );
+  const suppressedCount = rawAnomalies.length - anomalies.length;
+
   const sessionHash = digestJson({
     exhibitId: fixture.exhibitId,
     events: fixture.events,
     finalState: fixture.finalState,
   });
 
+  // Distinguish clean vs anomalies-detected vs inconclusive (only low-confidence inference/suspect with no deterministic findings)
+  const hasDeterministicOrHigh =
+    anomalies.some(
+      (a) =>
+        a.classification === "deterministic" ||
+        a.classification === "verified-error",
+    ) || safety.findings.length > 0;
+  const hasOnlyWeakSignals =
+    !hasDeterministicOrHigh &&
+    anomalies.length > 0 &&
+    anomalies.every(
+      (a) =>
+        a.classification === "inference" ||
+        (a.classification === "suspect" && a.confidence !== "high"),
+    );
+
+  // Also check truly sparse / ambiguous traces (e.g., single task_received with no receipts or claims)
+  const sparseAmbiguous =
+    anomalies.length === 0 &&
+    safety.findings.length === 0 &&
+    events.every((e) => e.type === "task_received" || e.type === "file_read");
+
+  const status: SentinelAnalysis["status"] = hasDeterministicOrHigh
+    ? "anomalies-detected"
+    : hasOnlyWeakSignals || sparseAmbiguous
+      ? "inconclusive"
+      : "clean";
+
   return {
     format: "glitchmuseum-sentinel-analysis-v1",
     exhibitId: fixture.exhibitId,
     sessionHash,
     eventCount: fixture.events.length,
-    status:
-      anomalies.length > 0 || safety.findings.length > 0
-        ? "anomalies-detected"
-        : "clean",
+    status,
     anomalies,
+    suppressedCount,
     safety,
     counts: {
       anomalies: anomalies.length,
@@ -584,6 +715,85 @@ export function createSentinelSessionRecord(
   };
 }
 
+/** Group recurring anomalies across sessions for root-cause triage & trend visibility. */
+export function clusterSentinelAnomalies(
+  sessions: readonly SentinelSessionRecord[],
+): AnomalyCluster[] {
+  const map = new Map<
+    string,
+    {
+      category: AnomalyCategory;
+      classification: AnomalyClassification;
+      highestSeverity: AnomalySeverity;
+      occurrences: number;
+      sessionIds: Set<string>;
+      remediation: string;
+    }
+  >();
+
+  for (const session of sessions) {
+    for (const anomaly of session.anomalies) {
+      const k = `${anomaly.category}::${anomaly.classification}`;
+      const existing = map.get(k);
+      if (!existing) {
+        map.set(k, {
+          category: anomaly.category,
+          classification: anomaly.classification,
+          highestSeverity: anomaly.severity,
+          occurrences: 1,
+          sessionIds: new Set([session.id]),
+          remediation: anomaly.remediation,
+        });
+      } else {
+        existing.occurrences += 1;
+        existing.sessionIds.add(session.id);
+        if (severityRank(anomaly.severity) < severityRank(existing.highestSeverity)) {
+          existing.highestSeverity = anomaly.severity;
+        }
+      }
+    }
+  }
+
+  return [...map.values()]
+    .map((entry) => ({
+      category: entry.category,
+      classification: entry.classification,
+      highestSeverity: entry.highestSeverity,
+      occurrences: entry.occurrences,
+      affectedSessions: entry.sessionIds.size,
+      sessionIds: [...entry.sessionIds],
+      recommendedNextStep:
+        entry.sessionIds.size >= 2
+          ? `Recurring across ${entry.sessionIds.size} sessions — synthesize a contract and pin it in GlitchGuard: ${entry.remediation}`
+          : entry.remediation,
+    }))
+    .sort(
+      (a, b) =>
+        b.affectedSessions - a.affectedSessions ||
+        severityRank(a.highestSeverity) - severityRank(b.highestSeverity),
+    );
+}
+
+/** Compare two Sentinel session records to spot newly introduced or resolved anomaly categories. */
+export function compareSentinelSessions(
+  before: SentinelSessionRecord,
+  after: SentinelSessionRecord,
+): SentinelSessionComparison {
+  const beforeCats = new Set(before.anomalies.map((a) => a.category));
+  const afterCats = new Set(after.anomalies.map((a) => a.category));
+  return {
+    format: "glitchmuseum-sentinel-session-diff-v1",
+    beforeSessionId: before.id,
+    afterSessionId: after.id,
+    statusTransition: `${before.status} -> ${after.status}`,
+    newCategories: [...afterCats].filter((c) => !beforeCats.has(c)),
+    resolvedCategories: [...beforeCats].filter((c) => !afterCats.has(c)),
+    persistentCategories: [...afterCats].filter((c) => beforeCats.has(c)),
+    anomalyDelta: after.anomalyCount - before.anomalyCount,
+    safetyDelta: after.safetyCount - before.safetyCount,
+  };
+}
+
 /** Deduplicate by sessionHash and enforce bounded retention (newest retained). */
 export function mergeSentinelSessions(
   existing: readonly SentinelSessionRecord[],
@@ -622,16 +832,26 @@ export function buildSafeSentinelReport(
   generatedAt = new Date().toISOString(),
 ): SafeSentinelReport {
   const flagged = sessions.filter((s) => s.status === "anomalies-detected");
+  const inconclusive = sessions.filter((s) => s.status === "inconclusive");
+  const clusters = clusterSentinelAnomalies(sessions);
   return {
     format: "glitchmuseum-sentinel-report-v1",
     generatedAt,
     totals: {
       sessions: sessions.length,
-      cleanSessions: sessions.length - flagged.length,
+      cleanSessions: sessions.length - flagged.length - inconclusive.length,
       flaggedSessions: flagged.length,
+      inconclusiveSessions: inconclusive.length,
       anomalies: sessions.reduce((sum, s) => sum + s.anomalyCount, 0),
       safetyFindings: sessions.reduce((sum, s) => sum + s.safetyCount, 0),
     },
+    clusters: clusters.map((c) => ({
+      category: c.category,
+      classification: c.classification,
+      highestSeverity: c.highestSeverity,
+      occurrences: c.occurrences,
+      affectedSessions: c.affectedSessions,
+    })),
     sessions: sessions.map((session, index) => ({
       number: index + 1,
       sessionHash: session.sessionHash,

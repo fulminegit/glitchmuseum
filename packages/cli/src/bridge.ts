@@ -3,10 +3,13 @@ import {
   analyzeFixtureAnomalies,
   compareEvidence,
   compareEvidenceDetailed,
+  evaluateGuardBaseline,
   importUniversalTrace,
   maxJsonBytes,
   parseJson,
   runAssertions,
+  runIndependentBenchmark,
+  summarizeGuardReport,
   synthesizeRegressionContract,
   validateBundle,
 } from "glitchmuseum-core";
@@ -63,6 +66,15 @@ export async function exchange() {
         request.exhibitId,
         typeof request.format === "string" ? request.format : "auto",
       );
+    case "guard_check":
+      if (!Array.isArray(request.contracts)) {
+        throw new Error("guard_check requires a contracts array.");
+      }
+      return summarizeGuardReport(
+        evaluateGuardBaseline(request.contracts, request.fixture),
+      );
+    case "independent_benchmark":
+      return runIndependentBenchmark();
     default:
       throw new Error("Unknown bridge operation.");
   }

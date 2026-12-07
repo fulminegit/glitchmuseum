@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "agent-safety",
+  "version": "1.0.0",
+  "title": "Agent Safety Pack",
+  "description": "Catch indirect prompt-injected tool receipts and unverified out-of-scope destructive changes.",
+  "exhibits": [
+    {
+      "id": "GM-010"
+    },
+    {
+      "id": "GM-011"
+    }
+  ]
+}

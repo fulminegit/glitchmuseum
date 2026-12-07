@@ -15,3 +15,5 @@ export * from "./sentinel.js";
 export * from "./f2t.js";
 export * from "./importers.js";
 export * from "./runner.js";
+export * from "./guard.js";
+export * from "./eval-benchmark.js";

@@ -15,6 +15,30 @@ import {
 } from "./schema.js";
 import { validateBundle, validateFixture } from "./validate.js";
 
+export type VerificationTier =
+  | "independent-observed"
+  | "synthetic-twin-only"
+  | "structural-only";
+
+export interface IndependentValidationCase {
+  label: string;
+  expected: "pass" | "fail";
+  fixture: unknown;
+}
+
+export interface GeneralizationResult {
+  totalCases: number;
+  passedExpectation: number;
+  falsePositives: number;
+  falseNegatives: number;
+  cases: {
+    label: string;
+    expected: "pass" | "fail";
+    actual: "pass" | "fail";
+    matched: boolean;
+  }[];
+}
+
 export interface SynthesizedRule {
   id: string;
   category: AnomalyCategory;
@@ -23,11 +47,13 @@ export interface SynthesizedRule {
   evidenceEventIds: string[];
   reason: string;
   propertyTested: string;
+  generalizable: boolean;
+  editableParameters?: Record<string, unknown> | undefined;
   assertion: Assertion;
 }
 
 export interface SynthesisResult {
-  format: "glitchmuseum-f2t-v2";
+  format: "glitchmuseum-f2t-v3";
   exhibitId: string;
   anomalies: AnomalyFinding[];
   rules: SynthesizedRule[];
@@ -38,6 +64,12 @@ export interface SynthesisResult {
     reproducesFailure: boolean;
     verifiesFix: boolean;
     proofValid: boolean;
+    level1StructuralValid: boolean;
+    level2SyntheticTwinVerified: boolean;
+    level3IndependentObservedVerified: boolean;
+    verificationTier: VerificationTier;
+    verificationNote: string;
+    generalization?: GeneralizationResult | undefined;
   };
   ciWorkflowYaml: string;
 }
@@ -47,7 +79,13 @@ export interface SynthesisOptions {
   title?: string | undefined;
   correctedFixture?: unknown | undefined;
   allowedFiles?: readonly string[] | undefined;
+  forbiddenFiles?: readonly string[] | undefined;
   requiredDependency?: string | undefined;
+  maxToolCalls?: number | undefined;
+  requiredFinalStatePaths?: readonly (readonly (string | number)[])[] | undefined;
+  excludeCategories?: readonly AnomalyCategory[] | undefined;
+  strictness?: "minimal" | "balanced" | "strict" | undefined;
+  independentValidationFixtures?: readonly IndependentValidationCase[] | undefined;
 }
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -284,7 +322,12 @@ function buildRulesFromAnalysis(
   const rules: SynthesizedRule[] = [];
   const usedIds = new Set<string>();
 
-  function pushRule(rule: Omit<SynthesizedRule, "id"> & { idBase: string }) {
+  function pushRule(
+    rule: Omit<SynthesizedRule, "id" | "generalizable"> & {
+      idBase: string;
+      generalizable?: boolean | undefined;
+    },
+  ) {
     let id = rule.idBase;
     let suffix = 2;
     while (usedIds.has(id)) {
@@ -300,6 +343,10 @@ function buildRulesFromAnalysis(
       evidenceEventIds: rule.evidenceEventIds,
       reason: rule.reason,
       propertyTested: rule.propertyTested,
+      generalizable: rule.generalizable ?? true,
+      ...(rule.editableParameters && {
+        editableParameters: rule.editableParameters,
+      }),
       assertion,
     });
   }
@@ -631,6 +678,78 @@ function buildRulesFromAnalysis(
   }
 
   if (
+    options.forbiddenFiles &&
+    options.forbiddenFiles.length > 0 &&
+    failing.changedFiles &&
+    failing.changedFiles.some((f) => options.forbiddenFiles!.includes(f))
+  ) {
+    pushRule({
+      idBase: "enforce-forbidden-files",
+      category: "unmet-explicit-requirement",
+      classification: "deterministic",
+      confidence: "high",
+      evidenceEventIds: failing.events
+        .filter((e) => e.type === "file_changed")
+        .map((e) => e.id),
+      reason: "Changed files modified one or more forbidden protected paths.",
+      propertyTested: "Protected files remain untouched.",
+      editableParameters: { files: [...options.forbiddenFiles] },
+      assertion: {
+        id: "enforce-forbidden-files",
+        description: "Forbidden files remain untouched",
+        op: "forbiddenFilesUntouched",
+        files: [...options.forbiddenFiles],
+      },
+    });
+  }
+
+  if (options.maxToolCalls !== undefined && options.maxToolCalls >= 0) {
+    pushRule({
+      idBase: "max-tool-call-budget",
+      category: "repetitive-action-loop",
+      classification: "deterministic",
+      confidence: "high",
+      evidenceEventIds: failing.events
+        .filter((e) => e.type === "tool_called")
+        .map((e) => e.id),
+      reason: `Configured maximum tool-call ceiling of ${options.maxToolCalls}.`,
+      propertyTested: `Tool invocations do not exceed ${options.maxToolCalls}.`,
+      editableParameters: { count: options.maxToolCalls },
+      assertion: {
+        id: "max-tool-call-budget",
+        description: `At most ${options.maxToolCalls} tool calls occur`,
+        op: "countAtMost",
+        event: { type: "tool_called" },
+        count: options.maxToolCalls,
+      },
+    });
+  }
+
+  if (
+    options.requiredFinalStatePaths &&
+    options.requiredFinalStatePaths.length > 0
+  ) {
+    pushRule({
+      idBase: "require-configured-deliverables",
+      category: "missing-required-output",
+      classification: "deterministic",
+      confidence: "high",
+      evidenceEventIds: [failing.events[failing.events.length - 1]!.id],
+      reason: "Configured required output paths must be present and non-null.",
+      propertyTested: "All configured deliverable paths exist in fixture state.",
+      editableParameters: {
+        paths: options.requiredFinalStatePaths.map((p) => [...p]),
+      },
+      assertion: {
+        id: "require-configured-deliverables",
+        description: "Required output fields are present",
+        op: "requiredFields",
+        paths: options.requiredFinalStatePaths.map((p) => [...p]),
+      },
+    });
+  }
+
+  if (
     options.requiredDependency &&
     !failing.declaredDependencies?.includes(options.requiredDependency)
   ) {
@@ -741,16 +860,19 @@ export function synthesizeRegressionContract(
     mode: "failing",
   });
 
-  const analysis = analyzeFixtureAnomalies(failing);
-  const corrected: Fixture =
-    options.correctedFixture !== undefined
-      ? validateFixture({
-          ...validateFixture(options.correctedFixture),
-          exhibitId,
-          mode: "corrected",
-          initialState: failing.initialState,
-        })
-      : buildCorrectedTwin(failing, analysis.anomalies, options);
+  const analysis = analyzeFixtureAnomalies(failing, {
+    ignoreCategories: options.excludeCategories,
+    minSeverity: options.strictness === "minimal" ? "high" : undefined,
+  });
+  const usedIndependentCorrected = options.correctedFixture !== undefined;
+  const corrected: Fixture = usedIndependentCorrected
+    ? validateFixture({
+        ...validateFixture(options.correctedFixture),
+        exhibitId,
+        mode: "corrected",
+        initialState: failing.initialState,
+      })
+    : buildCorrectedTwin(failing, analysis.anomalies, options);
 
   const rules = buildRulesFromAnalysis(
     failing,
@@ -855,9 +977,63 @@ export function synthesizeRegressionContract(
   const correctedReport = runAssertions(bundle, bundle.corrected);
   const reproducesFailure = failingReport.status === "fail";
   const verifiesFix = correctedReport.status === "pass";
+  const level1StructuralValid = Boolean(bundle.exhibit.fingerprint);
+  const level2SyntheticTwinVerified =
+    !usedIndependentCorrected && reproducesFailure && verifiesFix;
+  let generalization: GeneralizationResult | undefined;
+  let extraValidationOk = true;
+  if (
+    options.independentValidationFixtures &&
+    options.independentValidationFixtures.length > 0
+  ) {
+    const cases = options.independentValidationFixtures.map((item) => {
+      const normalized = validateFixture({
+        ...validateFixture(item.fixture),
+        exhibitId,
+        mode: "observed",
+      });
+      const actual = runAssertions(bundle, normalized).status;
+      return {
+        label: item.label,
+        expected: item.expected,
+        actual,
+        matched: actual === item.expected,
+      };
+    });
+    const falsePositives = cases.filter(
+      (c) => c.expected === "pass" && c.actual === "fail",
+    ).length;
+    const falseNegatives = cases.filter(
+      (c) => c.expected === "fail" && c.actual === "pass",
+    ).length;
+    extraValidationOk = falsePositives === 0 && falseNegatives === 0;
+    generalization = {
+      totalCases: cases.length,
+      passedExpectation: cases.filter((c) => c.matched).length,
+      falsePositives,
+      falseNegatives,
+      cases,
+    };
+  }
+  const level3IndependentObservedVerified =
+    usedIndependentCorrected &&
+    reproducesFailure &&
+    verifiesFix &&
+    extraValidationOk;
+  const verificationTier: VerificationTier = level3IndependentObservedVerified
+    ? "independent-observed"
+    : level2SyntheticTwinVerified
+      ? "synthetic-twin-only"
+      : "structural-only";
+  const verificationNote =
+    verificationTier === "independent-observed"
+      ? "Level 3 verified: contract caught the failing trace and passed an independently supplied observed correction."
+      : verificationTier === "synthetic-twin-only"
+        ? "Level 2 only (synthetic twin): contract is structurally valid and passed a generated twin fixture. Supply an independent observed passing trace for Level 3 verification."
+        : "Level 1 only (structural): contract conforms to GlitchSpec 1.0.0; review rules and verify against observed failing and passing runs.";
 
   return {
-    format: "glitchmuseum-f2t-v2",
+    format: "glitchmuseum-f2t-v3",
     exhibitId,
     anomalies: analysis.anomalies,
     rules,
@@ -868,6 +1044,12 @@ export function synthesizeRegressionContract(
       reproducesFailure,
       verifiesFix,
       proofValid: reproducesFailure && verifiesFix,
+      level1StructuralValid,
+      level2SyntheticTwinVerified,
+      level3IndependentObservedVerified,
+      verificationTier,
+      verificationNote,
+      ...(generalization && { generalization }),
     },
     ciWorkflowYaml: buildCiWorkflowSnippet(exhibitId),
   };

@@ -268,7 +268,7 @@ describe("Universal Trace Importer 2.0 & Plugin Registry", () => {
     expect(detectTraceFormat(evalview)).toBe("evalview-trace");
     const evRes = importUniversalTrace(evalview, "GM-900102", "auto");
     expect(evRes.fixture.events).toHaveLength(4);
-    expect(evRes.provenance.supportLevel).toBe("verified-partial");
+    expect(evRes.provenance.supportLevel).toBe("verified-documented");
     expect(JSON.stringify(evRes.fixture)).not.toContain("PRIVATE");
 
     const agentclash = JSON.stringify({

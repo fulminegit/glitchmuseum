@@ -1,0 +1,194 @@
+import { runAssertions, type Report } from "./evaluate.js";
+import { fingerprintBundle } from "./fingerprint.js";
+import type { Bundle, Fixture } from "./schema.js";
+import { validateBundle, validateFixture } from "./validate.js";
+
+export interface GuardContractEvaluation {
+  contractNumber: number;
+  exhibitId: string;
+  revision: number;
+  fingerprint: string;
+  status: Report["status"];
+  passedChecks: number;
+  totalChecks: number;
+  previousStatus?: Report["status"] | undefined;
+  transition: "newly-regressed" | "fixed" | "persistent-fail" | "stable-pass" | "first-run";
+}
+
+export interface GuardRunRecord {
+  runId: string;
+  timestamp: string;
+  fixtureFingerprint: string;
+  status: "pass" | "fail";
+  counts: {
+    contracts: number;
+    passed: number;
+    failed: number;
+    newlyRegressed: number;
+    persistentFailures: number;
+    fixed: number;
+  };
+  contracts: GuardContractEvaluation[];
+}
+
+export interface GuardCheckResult {
+  format: "glitchmuseum-guard-v1";
+  capability: "post-hoc-regression-detection";
+  disclaimer: string;
+  run: GuardRunRecord;
+  recurringRegressions: {
+    exhibitId: string;
+    failureCountInHistory: number;
+  }[];
+}
+
+export interface SafeGuardReport {
+  format: "glitchmuseum-guard-report-v1";
+  capability: "post-hoc-regression-detection";
+  status: "pass" | "fail";
+  counts: GuardRunRecord["counts"];
+  contracts: {
+    number: number;
+    status: "pass" | "fail";
+    passedChecks: number;
+    totalChecks: number;
+    transition: GuardContractEvaluation["transition"];
+  }[];
+  recurringRegressionCount: number;
+}
+
+/**
+ * GlitchGuard: evaluates a baseline set of approved GlitchSpec 1.0.0 contracts
+ * against observed evidence and compares against historical runs to detect
+ * newly reintroduced or recurring regressions before merge.
+ */
+export function evaluateGuardBaseline(
+  contractsInput: readonly unknown[],
+  observedInput: unknown,
+  history: readonly GuardRunRecord[] = [],
+  timestamp = new Date().toISOString(),
+): GuardCheckResult {
+  if (!contractsInput.length) {
+    throw new Error("GlitchGuard requires at least one approved contract bundle.");
+  }
+  const contracts: Bundle[] = contractsInput.map(validateBundle);
+  const rawFixture: Fixture = validateFixture(observedInput);
+
+  const lastRun = history[history.length - 1];
+  const lastByFingerprint = new Map(
+    (lastRun?.contracts ?? []).map((c) => [c.fingerprint, c.status]),
+  );
+
+  const evaluated: GuardContractEvaluation[] = contracts.map((bundle, index) => {
+    const fp = bundle.exhibit.fingerprint ?? fingerprintBundle(bundle);
+    // Align exhibitId so one observed run can be evaluated across a multi-contract baseline
+    const alignedFixture: Fixture = validateFixture({
+      ...rawFixture,
+      exhibitId: bundle.exhibit.id,
+      mode: "observed",
+    });
+    const report = runAssertions(bundle, alignedFixture);
+    const prev = lastByFingerprint.get(fp);
+    const transition: GuardContractEvaluation["transition"] =
+      prev === undefined
+        ? "first-run"
+        : prev === "pass" && report.status === "fail"
+          ? "newly-regressed"
+          : prev === "fail" && report.status === "pass"
+            ? "fixed"
+            : prev === "fail" && report.status === "fail"
+              ? "persistent-fail"
+              : "stable-pass";
+
+    return {
+      contractNumber: index + 1,
+      exhibitId: bundle.exhibit.id,
+      revision: bundle.exhibit.revision,
+      fingerprint: fp,
+      status: report.status,
+      passedChecks: report.counts.passed,
+      totalChecks: report.counts.total,
+      ...(prev !== undefined && { previousStatus: prev }),
+      transition,
+    };
+  });
+
+  const passed = evaluated.filter((c) => c.status === "pass").length;
+  const failed = evaluated.length - passed;
+  const newlyRegressed = evaluated.filter(
+    (c) => c.transition === "newly-regressed",
+  ).length;
+  const persistentFailures = evaluated.filter(
+    (c) => c.transition === "persistent-fail",
+  ).length;
+  const fixed = evaluated.filter((c) => c.transition === "fixed").length;
+
+  const firstReport = runAssertions(contracts[0]!, {
+    ...rawFixture,
+    exhibitId: contracts[0]!.exhibit.id,
+    mode: "observed",
+  });
+
+  const run: GuardRunRecord = {
+    runId: `guard-${firstReport.fixtureFingerprint.slice(7, 19)}-${history.length + 1}`,
+    timestamp,
+    fixtureFingerprint: firstReport.fixtureFingerprint,
+    status: failed === 0 ? "pass" : "fail",
+    counts: {
+      contracts: evaluated.length,
+      passed,
+      failed,
+      newlyRegressed,
+      persistentFailures,
+      fixed,
+    },
+    contracts: evaluated,
+  };
+
+  // Count recurring regressions across history + current run
+  const failureCounts = new Map<string, number>();
+  for (const past of [...history, run]) {
+    for (const entry of past.contracts) {
+      if (entry.status === "fail") {
+        failureCounts.set(
+          entry.exhibitId,
+          (failureCounts.get(entry.exhibitId) ?? 0) + 1,
+        );
+      }
+    }
+  }
+  const recurringRegressions = [...failureCounts.entries()]
+    .filter(([, count]) => count >= 2)
+    .map(([exhibitId, failureCountInHistory]) => ({
+      exhibitId,
+      failureCountInHistory,
+    }))
+    .sort((a, b) => b.failureCountInHistory - a.failureCountInHistory);
+
+  return {
+    format: "glitchmuseum-guard-v1",
+    capability: "post-hoc-regression-detection",
+    disclaimer:
+      "GlitchGuard verifies recorded evidence against approved baseline contracts. It detects regressions prior to merge and does not prevent live runtime agent actions.",
+    run,
+    recurringRegressions,
+  };
+}
+
+/** Privacy-safe allowlisted GlitchGuard report for CI logs/PR summaries (zero payloads or authored IDs). */
+export function summarizeGuardReport(result: GuardCheckResult): SafeGuardReport {
+  return {
+    format: "glitchmuseum-guard-report-v1",
+    capability: result.capability,
+    status: result.run.status,
+    counts: result.run.counts,
+    contracts: result.run.contracts.map((c) => ({
+      number: c.contractNumber,
+      status: c.status,
+      passedChecks: c.passedChecks,
+      totalChecks: c.totalChecks,
+      transition: c.transition,
+    })),
+    recurringRegressionCount: result.recurringRegressions.length,
+  };
+}

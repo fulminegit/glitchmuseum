@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "mcp-reliability",
+  "version": "1.0.0",
+  "title": "MCP Reliability Pack",
+  "description": "Verify MCP tool error acknowledgment and bounded retry behavior before handoff.",
+  "exhibits": [
+    {
+      "id": "GM-005"
+    },
+    {
+      "id": "GM-012"
+    }
+  ]
+}

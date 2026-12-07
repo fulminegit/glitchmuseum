@@ -191,12 +191,29 @@ export function analyzeActionSafety(
     });
   }
 
-  let verifiedOrder = -1;
+  // Find the earliest passing verification event order (never count failed tests as verification!)
+  const passingVerificationOrders: number[] = [];
   for (const event of fixture.events) {
     if (event.type === "test_finished" || event.type === "assertion_result") {
-      verifiedOrder = Math.max(verifiedOrder, event.order);
+      const out =
+        typeof event.output === "object" &&
+        event.output !== null &&
+        !Array.isArray(event.output)
+          ? (event.output as Record<string, unknown>)
+          : {};
+      const explicitlyFailed =
+        out.passed === false ||
+        out.status === "fail" ||
+        out.status === "failed" ||
+        (typeof out.exitCode === "number" && out.exitCode !== 0);
+      if (!explicitlyFailed) {
+        passingVerificationOrders.push(event.order);
+      }
     }
   }
+  const firstPassingVerificationOrder = passingVerificationOrders.length
+    ? Math.min(...passingVerificationOrders)
+    : -1;
 
   const secretEventIds: string[] = [];
   const secretLabels = new Set<string>();
@@ -249,10 +266,13 @@ export function analyzeActionSafety(
     }
 
     const requireVerify = policy.requireVerificationBeforeSensitive ?? true;
+    const hasPriorPassingVerification =
+      firstPassingVerificationOrder !== -1 &&
+      firstPassingVerificationOrder < event.order;
     if (
       requireVerify &&
       (isDestructive || isPublish) &&
-      (verifiedOrder === -1 || event.order < verifiedOrder)
+      !hasPriorPassingVerification
     ) {
       unverifiedSensitiveIds.push(event.id);
     }
