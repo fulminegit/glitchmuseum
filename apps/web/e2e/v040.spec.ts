@@ -13,9 +13,15 @@ test("Sentinel dashboard ingests sessions, synthesizes FAIL -> PASS contracts, a
     .click();
   await expect(page.getByText("Loaded 5 labeled synthetic demo")).toBeVisible();
 
+  await expect(
+    page.getByRole("region", { name: "Recurring anomaly clusters" }),
+  ).toBeVisible();
   await page
     .getByRole("button", { name: /Synthesize regression test/ })
     .click();
+  await expect(
+    page.getByRole("region", { name: "Synthesized regression contract" }),
+  ).toContainText("synthetic-twin-only");
   await expect(
     page.getByRole("region", { name: "Synthesized regression contract" }),
   ).toContainText("VERIFIED (FAIL → PASS)");
@@ -104,4 +110,25 @@ test("Agent Diff 2.0, MCP Chaos Lab 2.0, and Compatibility Matrix work end-to-en
   await expect(page.getByRole("rowheader", { name: "mcp-transcript" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "evalview-trace" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "agentclash-run" })).toBeVisible();
+
+  // Homepage live Failure -> Sentinel -> Contract -> GlitchGuard pipeline
+  await page.goto("./");
+  await page
+    .getByText(/Walk through the live Failure/)
+    .click();
+  await page.getByRole("tab", { name: /2\. Sentinel Detection/ }).click();
+  await expect(page.getByRole("tabpanel")).toContainText(
+    "unsupported-completion-claim",
+  );
+  await page.getByRole("tab", { name: /4\. Fix & GlitchGuard/ }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("glitchmuseum guard");
+
+  // Benchmark Lab 26-case Independent Held-Out Benchmark
+  await page.goto("./#/lab/benchmark");
+  await page
+    .getByRole("button", { name: /Run independent benchmark \(26 cases\)/ })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Independent held-out benchmark" }),
+  ).toContainText("0.909");
 });

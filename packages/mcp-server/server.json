@@ -6,12 +6,12 @@
     "url": "https://github.com/fulminegit/glitchmuseum",
     "source": "github"
   },
-  "version": "0.4.0-rc.1",
+  "version": "0.4.0-rc.2",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "glitchmuseum-mcp",
-      "version": "0.4.0-rc.1",
+      "version": "0.4.0-rc.2",
       "transport": { "type": "stdio" }
     }
   ]

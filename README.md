@@ -2,7 +2,7 @@
 
 # GlitchMuseum
 
-GlitchMuseum is an open-source museum and reliability toolkit that turns AI agent failures into portable regression tests. Explore a case, replay its evidence, run its paired fixtures, and reuse the same checks against evidence from your own project.
+GlitchMuseum is an open-source, local-first AI agent reliability platform that turns observed agent failures into SHA-256 fingerprinted regression contracts. Replay evidence in the browser, monitor local trace directories opt-in with **Sentinel**, synthesize portable **FAIL → PASS** contracts with **Failure-to-Test Engine 3.0**, run post-hoc **Action Safety** checks, and guard merges offline with **GlitchGuard**—with zero paid LLM APIs.
 
 ![GlitchMuseum homepage showing a local regression verdict](docs/assets/home-desktop.png)
 
@@ -39,6 +39,16 @@ npm run dev
 Open the localhost URL printed by Vite. Try **The Phantom Test** in the Failure-to-Fix Lab. The same rules return FAIL for the unsupported claim and PASS for the corrected record. Both outcomes are calculated in the browser. Use **Download test bundle** to take the exact contract to your terminal or CI.
 
 ![The Failure-to-Fix Lab showing a passing report with three assertions](docs/assets/lab.png)
+
+## What's new in v0.4.0 (Release Candidate)
+
+- **GlitchMuseum Sentinel:** Opt-in, workspace-scoped local trace watcher (`glitchmuseum sentinel init|scan|start|status|clusters|diff|report|purge`) with SHA-256 deduplication, partial-write deferral, recurring anomaly clustering, and an offline browser dashboard (`#/sentinel`). See [docs/SENTINEL.md](docs/SENTINEL.md).
+- **Failure-to-Test Engine 3.0:** Deterministically synthesizes GlitchSpec 1.0.0 bundles (`glitchmuseum synthesize`) with explicit 3-tier verification honesty (`structural-only` vs. `synthetic-twin-only` vs. `independent-observed`).
+- **GlitchGuard:** Pre-merge baseline regression gate (`glitchmuseum guard init|add|check|history`) with SHA-256 baseline tamper detection and allowlisted CI summaries. See [docs/GLITCHGUARD.md](docs/GLITCHGUARD.md).
+- **Action Safety Analyzer:** Post-hoc deterministic risk detector (`glitchmuseum safety`) explicitly scoped to `post-hoc-detection` (never claiming live runtime blocking). See [docs/SANDBOX-SECURITY.md](docs/SANDBOX-SECURITY.md) and [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
+- **Universal Trace Importer 2.0 (13 formats):** Adds `mcp-transcript`, `langgraph-events`, `evalview-trace`, `agentclash-run`, `generic-jsonl`, auto-detection, and in-process `registerTraceAdapter`. See [docs/COMPATIBILITY-MATRIX.md](docs/COMPATIBILITY-MATRIX.md) and [docs/PLUGIN-ADAPTERS.md](docs/PLUGIN-ADAPTERS.md).
+- **Onboarding & Diagnostics:** Run `glitchmuseum demo`, `glitchmuseum init --ci`, `glitchmuseum doctor`, `glitchmuseum chaos`, and `glitchmuseum benchmark --independent`.
+- **Museum 2.0 & GlitchPacks 2.0:** 12 paired exhibits (`GM-001`–`GM-012`) and 6 portable packs. See [docs/GLITCHPACKS.md](docs/GLITCHPACKS.md) and [docs/MIGRATE-0.4.md](docs/MIGRATE-0.4.md).
 
 ## Run and export cases
 
@@ -93,7 +103,7 @@ Browse [unassigned good first issues](https://github.com/fulminegit/glitchmuseum
 
 ## Scope and licenses
 
-The first eight exhibits are synthetic. Verdicts apply to supplied evidence, and a passing corrected fixture demonstrates satisfaction of the declared assertions. The evaluator has no model inference, shell execution, or agent sandbox. It needs no account or API key. Trace authors must remove sensitive data and verify permission before publication.
+The first eight exhibits (`GM-001`–`GM-008`) and `GM-010`–`GM-012` are synthetic (`GM-009` documents a public CI incident). Verdicts apply to supplied evidence, and a passing corrected fixture demonstrates satisfaction of the declared assertions. The evaluator has no model inference, shell execution, or OS agent sandbox. It needs no account or API key. Trace authors must remove sensitive data and verify permission before publication. See [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) for mitigated and residual risks.
 
 Software and schemas use the [Apache License 2.0](LICENSE). Original exhibits, fixtures, and documentation use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [NOTICE](NOTICE) for scope and third-party notices.
 

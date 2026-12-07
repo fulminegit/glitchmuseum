@@ -18,6 +18,7 @@ const Artifact = lazy(() =>
     default: Artifact,
   })),
 );
+const PipelineDemo = lazy(() => import("../components/PipelineDemo"));
 const demo = bundles.find(({ exhibit }) => exhibit.id === "GM-001")!;
 const featuredIds = new Set(["GM-001", "GM-005", "GM-010"]);
 const featured = bundles.filter(({ exhibit }) => featuredIds.has(exhibit.id));
@@ -59,6 +60,7 @@ const pillars = [
 
 export function Home() {
   const [artifactOpen, setArtifactOpen] = useState(false);
+  const [pipelineOpen, setPipelineOpen] = useState(false);
 
   return (
     <>
@@ -162,11 +164,25 @@ export function Home() {
           </div>
         </div>
         <div className="hero-install">
-          <code>npx glitchmuseum demo</code>
+          <code>npx glitchmuseum demo &amp;&amp; npx glitchmuseum doctor</code>
           <Link to="/toolkit">
             Quick start &amp; SDKs <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </div>
+        <details
+          className="pipeline-disclosure"
+          onToggle={(event) => setPipelineOpen(event.currentTarget.open)}
+        >
+          <summary>
+            Walk through the live Failure → Sentinel → Contract → GlitchGuard
+            pipeline
+          </summary>
+          {pipelineOpen && (
+            <Suspense fallback={<p role="status">Loading pipeline…</p>}>
+              <PipelineDemo bundle={demo} />
+            </Suspense>
+          )}
+        </details>
         <ol className="workflow-list">
           <li>
             <Link to="/sentinel">

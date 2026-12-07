@@ -70,7 +70,10 @@ const topics = [
   },
 ];
 const developerDocs = [
-  ["Sentinel & Failure-to-Test 2.0", "SENTINEL.md"],
+  ["Sentinel & Failure-to-Test", "SENTINEL.md"],
+  ["GlitchGuard Pre-Merge Baseline", "GLITCHGUARD.md"],
+  ["GlitchPacks 2.0 Specification", "GLITCHPACKS.md"],
+  ["Security & Privacy Threat Model", "THREAT-MODEL.md"],
   ["Trace Importer Compatibility Matrix", "COMPATIBILITY-MATRIX.md"],
   ["Plugin & Adapter Extension Guide", "PLUGIN-ADAPTERS.md"],
   ["Sandbox Security & Safety Boundaries", "SANDBOX-SECURITY.md"],

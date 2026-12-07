@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0-rc.2 (Unreleased)
+
+- **Sentinel 2.0 Hardening:** Replaced `stat`+`readFile` with race-resistant `open(..., O_NOFOLLOW)` + `fstat` bounded reads, added SHA-256 `contentHash` cursor detection (catching same-size/same-mtime edits), deferred truncated partial JSONL writes cleanly, added atomic store writes, added recurring anomaly clustering (`sentinel clusters`), cross-session diffs (`sentinel diff`), and false-positive category suppression (`ignoreCategories`, `minSeverity`).
+- **GlitchGuard Pre-Merge Baseline Gate:** Added `glitchmuseum guard init|add|check|history` and `evaluateGuardBaseline` with SHA-256 baseline tamper checks, `newly-regressed`/`fixed`/`persistent-fail` transition tracking, allowlisted CI reports, MCP `guard_check` tool, and Python SDK `guard_check()`.
+- **Failure-to-Test Engine 3.0:** Explicitly separated Level 1 (`structural-only`), Level 2 (`synthetic-twin-only`), and Level 3 (`independent-observed`) verification tiers with optional cross-run `independentValidationFixtures` generalization testing and parameterizable rule controls.
+- **Safety Analyzer Bugfix:** Fixed `unverified-sensitive-action` to require an earlier *passing* verification receipt rather than comparing against the last verification event regardless of pass/fail status.
+- **Independent Held-Out Benchmark (26 cases) & Scalability Suite:** Added `runIndependentBenchmark` (`glitchmuseum benchmark --independent` and Benchmark Lab UI) measuring Precision, Recall, F1, FP, FN, Abstention Rate, and 5/49/241-event scalability including 2 honest adversarial zero-LLM limit cases.
+- **Documented Interop & Coding Agent Integration Kits:** Updated `agentclash-run` and `evalview-trace` adapters to match documented JSONL/snapshot export schemas, added `glitchmuseum doctor`, `ExternalRunAdapter` contract, opt-in Claude Code / Codex / Gemini CLI local integration scripts, GlitchPacks 2.0 (`agent-safety`, `mcp-reliability`), Threat Model (`docs/THREAT-MODEL.md`), and interactive Homepage Failure → GlitchGuard pipeline walkthrough.
+
 ## v0.4.0-rc.1 (Unreleased)
 
 - **GlitchMuseum Sentinel**: Added opt-in, workspace-scoped local session watcher (`glitchmuseum sentinel init|scan|start|status|pause|resume|stop|report|purge`), SHA-256 deduplication, deterministic anomaly engine (10+ reliability categories with `deterministic`/`suspect`/`inference`/`verified-error` classifications), allowlisted privacy-safe reporting, and an offline browser Sentinel dashboard (`#/sentinel`).

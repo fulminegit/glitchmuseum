@@ -206,7 +206,7 @@ test("packs are portable and the layout fits the viewport", async ({
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Glitch Packs",
   );
-  await expect(page.getByRole("article")).toHaveCount(4);
+  await expect(page.getByRole("article")).toHaveCount(6);
   const download = page.waitForEvent("download");
   await page
     .getByRole("article")

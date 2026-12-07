@@ -13,6 +13,7 @@ import {
 import {
   analyzeFixtureAnomalies,
   buildSafeSentinelReport,
+  clusterSentinelAnomalies,
   createSentinelSessionRecord,
   importUniversalTrace,
   mergeSentinelSessions,
@@ -195,6 +196,11 @@ export default function Sentinel() {
     return { total: sessions.length, flagged, anomalies, safety };
   }, [sessions]);
 
+  const clusters = useMemo(
+    () => clusterSentinelAnomalies(sessions.map((s) => s.record)),
+    [sessions],
+  );
+
   function runSynthesize(item: LoadedSession) {
     const res = synthesizeRegressionContract(item.fixture, {
       exhibitId: item.fixture.exhibitId,
@@ -329,6 +335,29 @@ export default function Sentinel() {
 
       {sessions.length > 0 ? (
         <>
+          {clusters.length > 0 && (
+            <section
+              className="cluster-strip"
+              aria-label="Recurring anomaly clusters"
+            >
+              <h2>Anomaly Clusters ({clusters.length})</h2>
+              <div className="cluster-grid">
+                {clusters.slice(0, 4).map((cluster) => (
+                  <div
+                    className="kpi-card"
+                    key={`${cluster.category}-${cluster.classification}`}
+                  >
+                    <span>
+                      {cluster.classification} · {cluster.affectedSessions}{" "}
+                      session(s)
+                    </span>
+                    <strong>{cluster.category}</strong>
+                    <small>{cluster.recommendedNextStep}</small>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           <div className="filters sentinel-filters">
             <div className="filter-fields sentinel-filter-row">
               <label>
@@ -484,7 +513,15 @@ export default function Sentinel() {
                     className="detail-section synthesis-panel"
                     aria-label="Synthesized regression contract"
                   >
-                    <h3>Failure-to-Test Engine 2.0 Proof</h3>
+                    <h3>
+                      Failure-to-Test Engine 3.0{" "}
+                      <span className="pill">
+                        {synthesis.verification.verificationTier}
+                      </span>
+                    </h3>
+                    <p className="muted-note">
+                      {synthesis.verification.verificationNote}
+                    </p>
                     <p role="status">
                       Failing fixture:{" "}
                       <strong className="fail">
