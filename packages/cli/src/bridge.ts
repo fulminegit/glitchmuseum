@@ -1,8 +1,13 @@
 import {
+  analyzeActionSafety,
+  analyzeFixtureAnomalies,
   compareEvidence,
+  compareEvidenceDetailed,
+  importUniversalTrace,
   maxJsonBytes,
   parseJson,
   runAssertions,
+  synthesizeRegressionContract,
   validateBundle,
 } from "glitchmuseum-core";
 
@@ -32,6 +37,32 @@ export async function exchange() {
       return runAssertions(request.bundle, request.fixture);
     case "compare":
       return compareEvidence(request.before, request.after, request.bundle);
+    case "compare_detailed":
+      return compareEvidenceDetailed(request.before, request.after, {
+        contract: request.bundle,
+      });
+    case "analyze_anomalies":
+      return analyzeFixtureAnomalies(request.fixture);
+    case "analyze_safety":
+      return analyzeActionSafety(request.fixture);
+    case "synthesize":
+      return synthesizeRegressionContract(request.failing, {
+        exhibitId:
+          typeof request.exhibitId === "string" ? request.exhibitId : undefined,
+        correctedFixture: request.corrected,
+      });
+    case "import_universal":
+      if (
+        typeof request.text !== "string" ||
+        typeof request.exhibitId !== "string"
+      ) {
+        throw new Error("import_universal requires text and exhibitId.");
+      }
+      return importUniversalTrace(
+        request.text,
+        request.exhibitId,
+        typeof request.format === "string" ? request.format : "auto",
+      );
     default:
       throw new Error("Unknown bridge operation.");
   }

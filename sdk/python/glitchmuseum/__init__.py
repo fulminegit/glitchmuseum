@@ -47,7 +47,42 @@ class GlitchMuseum:
     def compare(
         self, before: dict[str, Any], after: dict[str, Any], *, bundle: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        fields = {"before": before, "after": after}
+        fields: dict[str, Any] = {"before": before, "after": after}
         if bundle is not None:
             fields["bundle"] = bundle
         return self._exchange("compare", **fields)
+
+    def compare_detailed(
+        self, before: dict[str, Any], after: dict[str, Any], *, bundle: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        fields: dict[str, Any] = {"before": before, "after": after}
+        if bundle is not None:
+            fields["bundle"] = bundle
+        return self._exchange("compare_detailed", **fields)
+
+    def analyze_anomalies(self, fixture: dict[str, Any]) -> dict[str, Any]:
+        return self._exchange("analyze_anomalies", fixture=fixture)
+
+    def analyze_safety(self, fixture: dict[str, Any]) -> dict[str, Any]:
+        return self._exchange("analyze_safety", fixture=fixture)
+
+    def synthesize(
+        self,
+        failing: dict[str, Any],
+        *,
+        corrected: dict[str, Any] | None = None,
+        exhibit_id: str | None = None,
+    ) -> dict[str, Any]:
+        fields: dict[str, Any] = {"failing": failing}
+        if corrected is not None:
+            fields["corrected"] = corrected
+        if exhibit_id is not None:
+            fields["exhibitId"] = exhibit_id
+        return self._exchange("synthesize", **fields)
+
+    def import_universal(
+        self, text: str, exhibit_id: str, *, fmt: str = "auto"
+    ) -> dict[str, Any]:
+        return self._exchange(
+            "import_universal", text=text, exhibitId=exhibit_id, format=fmt
+        )

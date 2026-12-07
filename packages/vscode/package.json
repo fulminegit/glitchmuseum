@@ -50,6 +50,10 @@
       {
         "command": "glitchmuseum.verify",
         "title": "GlitchMuseum: Verify Recorded Evidence"
+      },
+      {
+        "command": "glitchmuseum.analyzeTrace",
+        "title": "GlitchMuseum: Analyze Trace Anomalies & Safety"
       }
     ]
   },

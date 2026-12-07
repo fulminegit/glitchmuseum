@@ -1,12 +1,15 @@
 import * as vscode from "vscode";
 import {
+  analyzeFixtureAnomalies,
   importOtlpTools,
   importTrace,
+  importUniversalTrace,
   traceFormats,
   maxJsonBytes,
   maxPackBytes,
   parseJson,
   runAssertions,
+  summarizeSafetyReport,
   validateBundle,
   validateFixture,
 } from "glitchmuseum-core";
@@ -226,6 +229,44 @@ export function activate(context: vscode.ExtensionContext) {
         output.appendLine(
           report.exhibitId + ": " + report.status.toUpperCase(),
         );
+        await vscode.window.showTextDocument(document);
+      }),
+    ),
+    vscode.commands.registerCommand(
+      "glitchmuseum.analyzeTrace",
+      handle(async () => {
+        const selection = await selectLocal(
+          "Choose a GlitchSpec fixture or trace file",
+          undefined,
+          ["json", "jsonl", "ndjson"],
+        );
+        if (!selection) return;
+        const text = await boundedText(selection);
+        let fixture;
+        try {
+          const parsed = parseJson(text);
+          fixture = validateFixture(parsed);
+        } catch {
+          fixture = importUniversalTrace(text, "GM-900001", "auto").fixture;
+        }
+        const analysis = analyzeFixtureAnomalies(fixture);
+        const safeSafety = summarizeSafetyReport(analysis.safety);
+        const document = await vscode.workspace.openTextDocument({
+          language: "markdown",
+          content: [
+            `# GlitchMuseum Sentinel Analysis · ${analysis.exhibitId}`,
+            "",
+            `Status: **${analysis.status}**`,
+            `Anomalies: ${analysis.counts.anomalies} (deterministic: ${analysis.counts.deterministic}, suspect: ${analysis.counts.suspect}, inference: ${analysis.counts.inference})`,
+            `Safety findings (post-hoc detection): ${safeSafety.counts.total}`,
+            "",
+            ...analysis.anomalies.map(
+              (a, index) =>
+                `- #${index + 1} [${a.severity.toUpperCase()} / ${a.classification}] ${a.category} — ${a.reason}`,
+            ),
+            ...(analysis.anomalies.length === 0 ? ["- No anomalies detected."] : []),
+          ].join("\n"),
+        });
         await vscode.window.showTextDocument(document);
       }),
     ),
