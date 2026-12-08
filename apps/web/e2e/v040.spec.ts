@@ -177,3 +177,55 @@ test("Agent Diff 2.0, MCP Chaos Lab 2.0, and Compatibility Matrix work end-to-en
   await page.getByLabel("Provenance").selectOption("documented-incident");
   await expect(page.getByRole("status")).toHaveText("4 exhibits");
 });
+
+test("Product Experience scenarios: Sentinel->Diff handoff, Docs quickstart tabs, Museum chips, Benchmark bars, and Ctrl+K Sentinel", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+
+  // Scenario A & F: Homepage quickstart tabs & Ctrl+K search for Sentinel
+  await page.goto("./");
+  const qsGroup = page.getByRole("group", { name: "Quickstart environment" });
+  await qsGroup.getByRole("button", { name: "v0.4.0-rc.4 (Local)" }).click();
+  await expect(page.locator(".arch-aside")).toContainText("npm run cli -- doctor");
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", { name: "Search GlitchMuseum" });
+  await dialog.getByRole("searchbox", { name: "Find a page or exhibit" }).fill("sentinel");
+  await dialog.getByRole("link", { name: /GlitchMuseum Sentinel/ }).click();
+  await expect(page).toHaveURL(/#\/sentinel$/);
+
+  // Scenario B: Sentinel -> Synthesize -> In-memory handoff to Agent Diff (no re-upload)
+  await page.getByRole("button", { name: /Load synthetic demo sessions/ }).click();
+  await page.getByRole("button", { name: /Synthesize regression test/ }).click();
+  const synthRegion = page.getByRole("region", { name: "Synthesized regression contract" });
+  await expect(synthRegion).toContainText("unverified-self-declared");
+  await expect(synthRegion).toContainText("quality: strong");
+  await synthRegion.getByRole("button", { name: /Open in Agent Diff/ }).click();
+  await expect(page).toHaveURL(/#\/studio\/compare$/);
+  await expect(page.getByText(/Sentinel handoff:/)).toBeVisible();
+
+  // Scenario C: Museum quick provenance chips
+  await page.goto("./#/museum");
+  await page.getByRole("button", { name: /Documented incidents \(4\)/ }).click();
+  await expect(page.getByRole("status")).toHaveText("4 exhibits");
+  await page.getByRole("button", { name: /Synthetic models \(11\)/ }).click();
+  await expect(page.getByRole("status")).toHaveText("11 exhibits");
+
+  // Scenario D: Developer Portal quickstart tabs & troubleshooting
+  await page.goto("./#/docs");
+  await page.getByRole("tab", { name: "GitHub Actions" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("verify-baseline");
+  await page.getByText(/Why do synthesized bundles show/).click();
+  await expect(page.getByText(/not cryptographic publisher signatures/)).toBeVisible();
+
+  // Scenario E: Benchmark Lab accessible metric bars expose 60.0% adversarial recall honestly
+  await page.goto("./#/lab/benchmark");
+  await page.getByRole("button", { name: /Run 116-case corpus \(v1\.1\.0\)/ }).click();
+  await expect(page.getByRole("img", { name: /adversarial: 60\.0%/ })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
