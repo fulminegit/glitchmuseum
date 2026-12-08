@@ -57,7 +57,13 @@ const Activity = lazy(() =>
   import("./pages/Portal").then(({ Activity }) => ({ default: Activity })),
 );
 const studio = (
-  <Suspense fallback={<p role="status">Loading Studio…</p>}>
+  <Suspense
+    fallback={
+      <p className="shell route-loading" role="status">
+        Loading Studio…
+      </p>
+    }
+  >
     <Builder />
   </Suspense>
 );
@@ -163,8 +169,11 @@ function App() {
               aria-keyshortcuts="Control+K Meta+K"
               onClick={() => setSearchOpen(true)}
             >
-              <Search size={17} aria-hidden="true" />
+              <Search size={16} aria-hidden="true" />
               <span>Search</span>
+              <kbd className="kbd-hint" aria-hidden="true">
+                Ctrl K
+              </kbd>
             </button>
             <button
               type="button"
@@ -225,7 +234,13 @@ function App() {
             <Route
               path="/sentinel"
               element={
-                <Suspense fallback={<p role="status">Loading Sentinel…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading Sentinel…
+                    </p>
+                  }
+                >
                   <Sentinel />
                 </Suspense>
               }
@@ -235,7 +250,13 @@ function App() {
             <Route
               path="/studio/compare"
               element={
-                <Suspense fallback={<p role="status">Loading Agent Diff…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading Agent Diff…
+                    </p>
+                  }
+                >
                   <Compare />
                 </Suspense>
               }
@@ -243,7 +264,13 @@ function App() {
             <Route
               path="/lab"
               element={
-                <Suspense fallback={<p role="status">Loading Lab…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading Lab…
+                    </p>
+                  }
+                >
                   <Demo />
                 </Suspense>
               }
@@ -251,7 +278,13 @@ function App() {
             <Route
               path="/lab/chaos"
               element={
-                <Suspense fallback={<p role="status">Loading scenarios…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading scenarios…
+                    </p>
+                  }
+                >
                   <Chaos />
                 </Suspense>
               }
@@ -259,7 +292,13 @@ function App() {
             <Route
               path="/lab/benchmark"
               element={
-                <Suspense fallback={<p role="status">Loading benchmark…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading benchmark…
+                    </p>
+                  }
+                >
                   <Benchmark />
                 </Suspense>
               }
@@ -269,7 +308,11 @@ function App() {
               path="/docs"
               element={
                 <Suspense
-                  fallback={<p role="status">Loading documentation…</p>}
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading documentation…
+                    </p>
+                  }
                 >
                   <Portal />
                 </Suspense>
@@ -278,7 +321,13 @@ function App() {
             <Route
               path="/registry"
               element={
-                <Suspense fallback={<p role="status">Loading registry…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading registry…
+                    </p>
+                  }
+                >
                   <Registry />
                 </Suspense>
               }
@@ -286,7 +335,13 @@ function App() {
             <Route
               path="/activity"
               element={
-                <Suspense fallback={<p role="status">Loading activity…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading activity…
+                    </p>
+                  }
+                >
                   <Activity />
                 </Suspense>
               }
@@ -299,26 +354,50 @@ function App() {
         </Suspense>
       </main>
       <footer className="site-footer">
-        <div className="shell footer-layout">
-          <div>
+        <div className="shell footer-grid">
+          <div className="footer-brand">
             <Brand />
-            <p>Local tools for testing recorded agent evidence.</p>
+            <p>
+              Open-source, local-first regression testing for AI agent evidence.
+              Runs offline with zero paid APIs.
+            </p>
+            <p className="footer-license">
+              Apache-2.0 software &amp; schemas · CC BY 4.0 exhibits &amp; docs
+            </p>
           </div>
-          <nav aria-label="Footer navigation">
-            <Link to="/museum">Museum</Link>
-            <Link to="/sentinel">Sentinel</Link>
-            <Link to="/toolkit">Toolkit</Link>
-            <Link to="/contribute">Contribute</Link>
-            {import.meta.env.PROD && (
-              <a href={import.meta.env.BASE_URL + "third-party-licenses.txt"}>
-                Licenses
-              </a>
-            )}
-            {repositoryUrl && (
-              <a href={repositoryUrl}>
-                GitHub <ArrowUpRight size={14} />
-              </a>
-            )}
+          <nav className="footer-columns" aria-label="Footer navigation">
+            <div className="footer-col">
+              <p className="footer-col-title">Platform</p>
+              <Link to="/museum">Museum</Link>
+              <Link to="/sentinel">Sentinel</Link>
+              <Link to="/studio">Studio</Link>
+              <Link to="/studio/compare">Agent Diff</Link>
+              <Link to="/lab">Failure-to-Fix Lab</Link>
+            </div>
+            <div className="footer-col">
+              <p className="footer-col-title">Developers</p>
+              <Link to="/docs">Documentation</Link>
+              <Link to="/toolkit">Toolkit &amp; SDKs</Link>
+              <Link to="/spec">GlitchSpec 1.0.0</Link>
+              <Link to="/packs">Glitch Packs</Link>
+              <Link to="/lab/benchmark">Benchmark Lab</Link>
+            </div>
+            <div className="footer-col">
+              <p className="footer-col-title">Project</p>
+              <Link to="/registry">Fixture Registry</Link>
+              <Link to="/lab/chaos">MCP Chaos Lab</Link>
+              <Link to="/contribute">Contribute</Link>
+              {import.meta.env.PROD && (
+                <a href={import.meta.env.BASE_URL + "third-party-licenses.txt"}>
+                  Licenses
+                </a>
+              )}
+              {repositoryUrl && (
+                <a href={repositoryUrl}>
+                  GitHub <ArrowUpRight size={13} aria-hidden="true" />
+                </a>
+              )}
+            </div>
           </nav>
         </div>
       </footer>
