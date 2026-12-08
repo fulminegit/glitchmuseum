@@ -8,6 +8,7 @@
  * the last turn may still be flushing when Stop fires. This script fails open
  * (exit 0) on partial writes and logs a concise local summary to stderr.
  */
+import { Buffer } from "node:buffer";
 import { analyzeExport } from "../analyze-export.mjs";
 
 async function onStop() {
