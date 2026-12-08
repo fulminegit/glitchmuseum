@@ -49,14 +49,14 @@ npm install --save-exact glitchmuseum-core@0.3.0 glitchmuseum-spec@0.3.0
 
 ### Option 2 — Local `v0.4.0-rc.4` Release Candidate (from source checkout)
 
-`v0.4.0-rc.4` is **not yet published** to public registries. Clone the repository and run the full platform locally:
+`v0.4.0-rc.4` is **not yet published** to public registries. From a checkout containing the candidate commits, run:
 
 ```sh
 npm ci
 npm run build
 npm run cli -- demo
 npm run cli -- doctor
-npm run cli -- sentinel scan ./examples/traces/claude-code.jsonl --json
+npm run cli -- sentinel scan --dir examples/traces --json
 npm run cli -- benchmark --corpus
 ```
 

@@ -7,19 +7,25 @@ export interface DiffHandoff {
   sourceLabel?: string;
 }
 
-let pendingDiffHandoff: DiffHandoff | undefined;
+let pending: { key: string; data: DiffHandoff } | undefined;
 
 /**
  * In-memory handoff between Sentinel and Agent Diff so developers can inspect
  * synthesized regressions without re-uploading local trace files.
  * Never persists private trace payloads to localStorage or sessionStorage.
  */
-export function setDiffHandoff(handoff: DiffHandoff | undefined) {
-  pendingDiffHandoff = handoff;
+export function setDiffHandoff(data: DiffHandoff) {
+  const key = crypto.randomUUID();
+  pending = { key, data };
+  return key;
 }
 
-export function consumeDiffHandoff(): DiffHandoff | undefined {
-  const next = pendingDiffHandoff;
-  pendingDiffHandoff = undefined;
-  return next;
+export function discardDiffHandoff() {
+  pending = undefined;
+}
+
+export function consumeDiffHandoff(key: unknown): DiffHandoff | undefined {
+  const next = pending;
+  pending = undefined;
+  return next && next.key === key ? next.data : undefined;
 }

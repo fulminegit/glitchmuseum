@@ -15,6 +15,8 @@ export function CopyCode({
   compact = false,
 }: CopyCodeProps) {
   const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState(false);
+  const snippet = useRef<HTMLElement>(null);
   const timerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -26,24 +28,32 @@ export function CopyCode({
   }, []);
 
   async function handleCopy() {
+    setManual(false);
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(code);
-      } else {
-        const area = document.createElement("textarea");
-        area.value = code;
-        area.setAttribute("readonly", "");
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand("copy");
-        document.body.removeChild(area);
+      let copiedText = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(code);
+          copiedText = true;
+        }
+      } catch {
+        // A denied Clipboard API may still allow a user-initiated selection copy.
       }
+      if (!copiedText && snippet.current) {
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(snippet.current);
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        copiedText = Boolean(selection && document.execCommand?.("copy"));
+        if (copiedText) selection?.removeAllRanges();
+      }
+      if (!copiedText) throw new Error("Manual copy required");
       setCopied(true);
       if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
       timerRef.current = window.setTimeout(() => setCopied(false), 1800);
     } catch {
+      setManual(true);
       setCopied(false);
     }
   }
@@ -74,9 +84,10 @@ export function CopyCode({
           </button>
         </div>
       )}
+      {manual && <span role="status">Select the snippet and use your device's Copy command.</span>}
       <div className="copy-code-body">
         <pre className="code-block" tabIndex={0}>
-          <code>{code}</code>
+          <code ref={snippet}>{code}</code>
         </pre>
         {!label && !language && (
           <button

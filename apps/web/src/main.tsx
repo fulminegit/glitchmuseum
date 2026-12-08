@@ -1,3 +1,4 @@
+import { discardDiffHandoff } from "./lib/workspaceBridge";
 import { lazy, StrictMode, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowUpRight, Github, Moon, Search, Sun } from "lucide-react";
@@ -92,6 +93,9 @@ function Brand() {
 
 function App() {
   const location = useLocation();
+  useEffect(() => {
+    if (location.pathname !== "/studio/compare") discardDiffHandoff();
+  }, [location.key, location.pathname]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(initialTheme);
 

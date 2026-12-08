@@ -180,7 +180,7 @@ export function Toolkit() {
           "npm ci && npm run build",
           "npm run cli -- demo",
           "npm run cli -- doctor",
-          "npm run cli -- guard verify-baseline --base origin/main",
+          "npm run cli -- benchmark --corpus",
         ].join("\n")}
       />
 

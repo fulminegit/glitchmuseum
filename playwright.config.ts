@@ -3,7 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 const channel = process.env.PLAYWRIGHT_CHANNEL;
 const basePath =
   process.env.GLITCHMUSEUM_TEST_BASE === "/" ? "/" : "/glitchmuseum/";
-const localUrl = "http://127.0.0.1:4173" + basePath;
+const port = basePath === "/" ? 4184 : 4183;
+const localUrl = "http://127.0.0.1:" + port + basePath;
 const configuredUrl = process.env.GLITCHMUSEUM_PUBLIC_URL;
 const publicUrl = configuredUrl ? new URL(configuredUrl) : undefined;
 if (publicUrl) {
@@ -26,11 +27,10 @@ export default defineConfig({
   use: { baseURL, trace: "retain-on-failure", ...(channel ? { channel } : {}) },
   ...(!publicUrl && {
     webServer: {
-      command:
-        "npm run preview -w @glitchmuseum/web -- --port 4173 --strictPort --base " +
-        basePath,
+      cwd: "./apps/web",
+      command: "node ../../node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port " + port + " --strictPort --base " + basePath,
       url: localUrl,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
     },
   }),
   projects: [

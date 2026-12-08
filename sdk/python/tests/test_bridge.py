@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import unittest
 
@@ -9,7 +10,7 @@ from glitchmuseum import GlitchMuseum
 class TestSharedEvaluator(unittest.TestCase):
     def test_validate_verify_compare(self):
         root = Path(__file__).resolve().parents[3]
-        engine = GlitchMuseum(root / "packages" / "cli" / "dist" / "index.js")
+        engine = GlitchMuseum(os.environ.get("GLITCHMUSEUM_TEST_CLI") or root / "packages" / "cli" / "dist" / "index.js")
         fixture_root = root / "exhibits" / "GM-001"
         def data(name):
             return json.loads((fixture_root / (name + ".json")).read_text(encoding="utf-8"))

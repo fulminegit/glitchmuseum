@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   compareEvidence,
   compareEvidenceDetailed,
@@ -79,6 +79,7 @@ function EventDetail({
 }
 
 export default function Compare() {
+  const location = useLocation();
   const [contract, setContract] = useState<Bundle>();
   const [before, setBefore] = useState<Fixture>();
   const [after, setAfter] = useState<Fixture>();
@@ -90,7 +91,7 @@ export default function Compare() {
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
-    const handoff = consumeDiffHandoff();
+    const handoff = consumeDiffHandoff(location.state?.handoffKey);
     if (!handoff) return;
     setBefore(handoff.before);
     setAfter(handoff.after);

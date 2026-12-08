@@ -4,22 +4,24 @@
 
 ---
 
+For the candidate examples, install the locally packed CLI and core together in the consumer project. Initialize and review a matching contract with `glitchmuseum guard add ./reviewed-bundle.json` before running a gate. Source-specific examples use synthetic data.
+
 ## Proposal 1 — FastMCP & MCP Server Repositories (Primary Recommended Target)
 
 - **Target audience:** Maintainers of TypeScript/Python MCP servers (e.g., `modelcontextprotocol/servers`, FastMCP server templates).
 - **Concrete problem:** Unit tests mock tool handlers directly, so wire-level JSON-RPC regressions — unhandled `isError: true` responses, dropped request IDs, path-resolution failures (see documented incident `GM-013`), or infinite retry loops (`GM-012`) — slip into production agents undetected.
-- **Why GlitchMuseum fits natively:** Zero LLM API keys, zero cloud signup, <20 ms per transcript check, and built-in `mcp-transcript` importer (`verified-complete` against JSON-RPC 2.0) + `mcp-reliability` Glitch Pack v1.1.0.
+- **Why GlitchMuseum fits natively:** Zero LLM API keys, zero cloud signup, and built-in `mcp-transcript` importer (`verified-complete` against JSON-RPC 2.0) + `mcp-reliability` Glitch Pack v1.1.0.
 - **Concrete GitHub Actions snippet:**
 ```yaml
 - name: Verify MCP transcript regressions offline
   run: |
-    npx --yes glitchmuseum import-universal ./tests/fixtures/mcp-session.jsonl GM-900100 --format mcp-transcript > observed.json
-    npx --yes glitchmuseum guard check ./observed.json --no-record --json
+    npx --no-install glitchmuseum import-universal ./tests/fixtures/mcp-session.jsonl GM-900100 --format mcp-transcript > observed.json
+    npx --no-install glitchmuseum guard check ./observed.json --no-record --json
 ```
 - **Reproducible local verification command:**
   `node packages/cli/dist/index.js pack verify mcp-reliability --fixture failing` (exit 1) and `--fixture corrected` (exit 0), plus [examples/mcp/](../examples/mcp/).
 - **Likely maintainer objections & honest answers:**
-  - *"Another CI dependency to maintain?"* — Runs via pinned `npx glitchmuseum@<version>` or devDependency with zero runtime deps and Apache-2.0 license.
+  - *"Another CI dependency to maintain?"* — Runs via pinned `npx glitchmuseum@<version>` or devDependency with the shared core evaluator and Apache-2.0 license.
   - *"Does it replace live MCP client tests?"* — No; it provides fast, zero-cost deterministic regression gates on recorded transcripts alongside live integration tests.
 - **Estimated maintenance cost:** Low (commit 1 JSON-RPC fixture per fixed bug + pin contract in `.glitchmuseum/guard.json`).
 
@@ -34,7 +36,8 @@
 ```python
 from glitchmuseum import GlitchMuseum
 gm = GlitchMuseum("./node_modules/glitchmuseum/dist/index.js")
-imported = gm.import_universal(open("evalview-snapshot.json").read(), "GM-900200", fmt="evalview-trace")
+from pathlib import Path
+imported = gm.import_universal(Path("evalview-snapshot.json").read_text(encoding="utf-8"), "GM-900200", fmt="evalview-trace")
 anomalies = gm.analyze_anomalies(imported["fixture"])
 safety = gm.analyze_safety(imported["fixture"])
 ```
@@ -54,8 +57,8 @@ safety = gm.analyze_safety(imported["fixture"])
 - **Why GlitchMuseum fits:** `agentclash-run` (`verified-documented` against AgentClash JSONL `tool_call.start`/`end` & `validator.assertion` streams) converts a recorded failing challenge run into a SHA-256 content-hashed GlitchSpec contract runnable in milliseconds offline.
 - **Concrete CLI snippet:**
 ```sh
-npx --yes glitchmuseum import-universal ./agentclash-run.jsonl GM-900300 --format agentclash-run > observed.json
-npx --yes glitchmuseum synthesize ./observed.json --out ./contracts/GM-900300.json --json
+npx --no-install glitchmuseum import-universal ./agentclash-run.jsonl GM-900300 --format agentclash-run > observed.json
+npx --no-install glitchmuseum synthesize ./observed.json --out ./contracts/GM-900300.json --json
 ```
 - **Reproducible local verification command:**
   `node examples/interop-adapter/verify.mjs` + `npm test -- packages/core/tests/rc2-hardening.test.ts`.

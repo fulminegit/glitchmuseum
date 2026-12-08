@@ -15,7 +15,7 @@
     "build": "npm run build -w glitchmuseum-core && npm run build -w glitchmuseum && npm run build -w glitchmuseum-mcp && npm run build -w glitchmuseum-vscode && npm run build -w @glitchmuseum/web",
     "lint": "eslint .",
     "typecheck": "tsc -b && tsc -p apps/web/tsconfig.json && tsc -p tsconfig.tests.json && npm run typecheck -w glitchmuseum-vscode",
-    "test": "tsc -b && node scripts/copy-catalog.mjs && node scripts/copy-catalog.mjs mcp-server && vitest run --testTimeout=15000",
+    "test": "tsc -b && node scripts/copy-catalog.mjs && node scripts/copy-catalog.mjs mcp-server && vitest run",
     "test:e2e": "playwright test",
     "validate:exhibits": "node scripts/validate.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run validate:exhibits && npm run test:e2e",

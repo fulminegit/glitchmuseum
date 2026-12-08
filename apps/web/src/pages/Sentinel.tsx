@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -51,6 +51,7 @@ export default function Sentinel() {
   const [query, setQuery] = useState("");
   const [severityFilter, setSeverityFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const generation = useRef(0);
   const [selectedId, setSelectedId] = useState<string>();
   const [synthesis, setSynthesis] = useState<SynthesisResult>();
   const [compareTargetId, setCompareTargetId] = useState<string>("");
@@ -89,7 +90,8 @@ export default function Sentinel() {
         return prev;
       }
       setNotice(`Ingested session ${record.id} (${sourceFormat}).`);
-      return [...prev, { record, analysis, fixture }];
+      const retained = new Set(merged.sessions.map(session => session.sessionHash));
+      return [...prev.filter(item => retained.has(item.record.sessionHash)), { record, analysis, fixture }];
     });
     setSelectedId(record.id);
     setSynthesis(undefined);
@@ -151,12 +153,14 @@ export default function Sentinel() {
       return;
     }
     setError("");
+    const batch = generation.current;
     for (const file of Array.from(fileList)) {
       try {
         if (file.size > 1_048_576) {
           throw new Error("Trace file exceeds the 1 MiB safety limit.");
         }
         const text = await file.text();
+        if (batch !== generation.current) return;
         let fixture: Fixture;
         let format: string;
         try {
@@ -170,6 +174,7 @@ export default function Sentinel() {
         }
         ingestFixture(fixture, format, file.name);
       } catch (err) {
+        if (batch !== generation.current) return;
         setError(
           err instanceof Error
             ? err.message
@@ -249,17 +254,22 @@ export default function Sentinel() {
     const diff = compareEvidenceDetailed(alignedBefore, alignedAfter, {
       contract: synth.bundle,
     });
-    const initialGuard = evaluateGuardBaseline([synth.bundle], alignedBefore, []);
-    const guard = evaluateGuardBaseline([synth.bundle], alignedAfter, [
-      initialGuard.run,
-    ]);
-    setInlineCheck({
-      targetLabel: target.record.sourceLabel,
-      alignedBefore,
-      alignedAfter,
-      diff,
-      guard,
-    });
+    try {
+      const initialGuard = evaluateGuardBaseline([synth.bundle], alignedBefore, []);
+      const guard = evaluateGuardBaseline([synth.bundle], alignedAfter, [
+        initialGuard.run,
+      ]);
+      setInlineCheck({
+        targetLabel: target.record.sourceLabel,
+        alignedBefore,
+        alignedAfter,
+        diff,
+        guard,
+      });
+    } catch {
+      setInlineCheck(undefined);
+      setError("GlitchGuard needs a valid contract and complete observed evidence for both sessions.");
+    }
   }
 
   function openInAgentDiff() {
@@ -281,13 +291,13 @@ export default function Sentinel() {
             mode: "observed",
           })
         : synthesis.bundle.corrected);
-    setDiffHandoff({
+    const handoffKey = setDiffHandoff({
       before: alignedBefore,
       after: alignedAfter,
       contract: synthesis.bundle,
       sourceLabel: `${selected.record.id} → ${target?.record.id ?? "synthesized twin"}`,
     });
-    void navigate("/studio/compare");
+    void navigate("/studio/compare", { state: { handoffKey } });
   }
 
   const currentStep =
@@ -427,6 +437,9 @@ export default function Sentinel() {
               type="button"
               className="button text-button"
               onClick={() => {
+                generation.current++;
+                setCompareTargetId("");
+                setError("");
                 setSessions([]);
                 setSelectedId(undefined);
                 setSynthesis(undefined);
@@ -783,9 +796,10 @@ export default function Sentinel() {
                             Candidate run
                             <select
                               value={compareTargetId}
-                              onChange={(e) =>
-                                setCompareTargetId(e.target.value)
-                              }
+                              onChange={(e) => {
+                                setCompareTargetId(e.target.value);
+                                setInlineCheck(undefined);
+                              }}
                             >
                               {sessions
                                 .filter((s) => s.record.id !== selected.record.id)

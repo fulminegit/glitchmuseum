@@ -27,7 +27,7 @@
 | --- | --- | --- | --- | --- |
 | **CI setup** | Trusted Two-Ref workflow ([examples/guard-ci/glitchmuseum-guard.yml](../examples/guard-ci/glitchmuseum-guard.yml)): pins base-branch `.glitchmuseum/guard.json`, blocks silent PR baseline weakening (`guard verify-baseline`), checks trace (`guard check --no-record --json`) | GitHub Actions running `evalview check` against snapshots | Cloud/API-triggered benchmark runs for release gates | `promptfoo eval` in GitHub Actions with provider secrets |
 | **Secrets required in PR CI** | **None** (`permissions: contents: read`) — safe for forked/external PRs | Requires API keys if re-executing live agents; none if checking pre-recorded traces | Requires sandbox + LLM API secrets (unsafe for untrusted fork PRs) | Requires LLM API keys for live evals |
-| **Measured consumer onboarding** | **`14.22 s`** end-to-end automated isolated 4-tarball install + `demo` + `doctor` + `guard init/add` + 116-case corpus (measured locally) | Fast Python install; live test runtime depends on agent | Requires sandbox provisioning + secrets | Fast npm install; eval time depends on provider |
+| **Measured consumer onboarding** | Four local tarballs installed into an isolated consumer. Reproduce package checks with `scripts/check-packed.mjs`. Installation time depends on the network and cache. | Python installation; live test runtime depends on agent | Requires sandbox provisioning + secrets | npm installation; eval time depends on provider |
 | **Shareable PR summary privacy** | Allowlisted numbered JSON / JUnit (`0` raw payloads, filenames, or authored IDs — canary-tested) | Configurable output | Dashboard / JSONL logs | Configurable HTML/JSON output |
 | **Limitations** | Post-hoc check on recorded traces; requires your test job to emit fresh observed traces rather than static committed mocks | Requires Python runtime and snapshot maintenance | Overkill for millisecond pre-merge smoke gates | Not designed as a baseline contract tamper-detection gate |
 
@@ -38,7 +38,7 @@
 | Dimension | GlitchMuseum (`Sentinel` + `Action Safety`) — **Measured** | Cloud Observability / Cloud Eval Platforms — **Documented** |
 | --- | --- | --- |
 | **Network egress during analysis** | **Zero** (static web enforces `connect-src 'none'` CSP; CLI/MCP/Python run strictly offline) | Requires uploading spans/prompts/traces to hosted backend (or self-hosting DB + server stack) |
-| **Setup footprint** | Single npm devDependency (`glitchmuseum`, `38.5 kB` tarball) or zero-install static web page | Self-hosting requires Docker/Postgres/ClickHouse/collector infrastructure |
+| **Setup footprint** | Single npm devDependency (`glitchmuseum`) or zero-install static web page | Self-hosting requires Docker/Postgres/ClickHouse/collector infrastructure |
 | **Privacy controls** | Opt-in workspace-scoped `cwd` containment, structural allowlist dropping raw prompts/args during import, complete `sentinel purge --confirm` (including `.corrupt.*` & `.tmp.*`) | Depends on PII redaction pipelines configured before ingest |
 | **What GlitchMuseum does NOT replace** | **Does not replace** live production APM dashboards, distributed tracing databases, or OS/microVM agent sandboxes | Full live fleet observability, latency dashboards, online prompt experiments |
 

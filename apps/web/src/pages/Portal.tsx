@@ -118,7 +118,7 @@ const quickstartIntegrations = [
     label: "Local v0.4.0-rc.4",
     caption: "Local repository checkout (not yet published to npm/PyPI)",
     note: "Runs Sentinel 2.1, Failure-to-Test 3.1, GlitchGuard, Doctor, Chaos Suite, and the 116-case internal corpus.",
-    code: `npm ci && npm run build\nnpm run cli -- demo\nnpm run cli -- doctor\nnpm run cli -- sentinel scan ./examples/traces/claude-code.jsonl --json\nnpm run cli -- benchmark --corpus`,
+    code: `npm ci && npm run build\nnpm run cli -- demo\nnpm run cli -- doctor\nnpm run cli -- sentinel scan --dir examples/traces --json\nnpm run cli -- benchmark --corpus`,
   },
   {
     id: "ts",
@@ -153,7 +153,7 @@ const quickstartIntegrations = [
     label: "GitHub Actions",
     caption: "Trusted Two-Ref CI baseline gate (least privilege)",
     note: "Protects .glitchmuseum/guard.json by verifying baseline integrity against the protected target ref.",
-    code: `permissions:\n  contents: read\nsteps:\n  - uses: actions/checkout@v4\n  - run: npm ci && npm run build\n  - run: npm run cli -- guard verify-baseline --base origin/main\n  - run: npm run cli -- guard check ./observed.json --json`,
+    code: `# From the candidate checkout, inspect the complete consumer workflow.\n# It runs guard verify-baseline and guard check using the trusted base.\ngit show HEAD:examples/guard-ci/glitchmuseum-guard.yml`,
   },
 ] as const;
 

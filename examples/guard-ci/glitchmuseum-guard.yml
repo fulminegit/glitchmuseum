@@ -1,58 +1,55 @@
-# GlitchGuard Trusted Two-Ref CI Workflow Example
-# Security design:
-# 1. Uses read-only permissions (contents: read) — zero publish/write tokens exposed to PRs.
-# 2. Checks out the TRUSTED base branch into `.trusted-base/` for `.glitchmuseum/guard.json`,
-#    `.glitchmuseum/contracts/`, and the pinned evaluator version — NEVER trusting PR-modified
-#    contracts, hashes, or check scripts.
-# 3. Evaluates ONLY the data-only observed trace artifact from the PR.
-# 4. Fails closed (exit 1) if the PR silently removed or altered any pinned baseline contract.
-#
-# Note: SHA-256 fingerprints verify content integrity only (not cryptographic signatures).
-# Protect `.github/workflows/`, `.glitchmuseum/guard.json`, and `.glitchmuseum/contracts/`
-# with GitHub branch protection + CODEOWNERS. No CI workflow can stop an actor who already
-# has repository admin permissions to disable branch protection.
-
-name: GlitchGuard Trusted Regression Gate
-
+name: GlitchGuard trusted evidence
 on:
   pull_request:
     branches: [main]
-
 permissions:
   contents: read
 
+# Consumer example for a public repository. Install as a required workflow
+# from a protected source in your ruleset. See the accompanying README.
 jobs:
-  glitchguard-trusted:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Check out trusted base branch (baseline, contracts, pinned lockfile)
-        uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.base_ref }}
-          path: trusted-base
-
-      - name: Check out PR head into isolated data directory (never execute PR scripts)
-        uses: actions/checkout@v4
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          path: pr-head
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - name: Install pinned GlitchMuseum CLI from trusted registry pin
-        working-directory: trusted-base
-        run: npm install --no-save --ignore-scripts --save-exact glitchmuseum@0.4.0
-
-      - name: Verify PR did not silently weaken .glitchmuseum/guard.json
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install consumer's locked evaluator from the protected base
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Read verified commit objects and evaluate data
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          cp pr-head/.glitchmuseum/guard.json trusted-base/.pr-proposed-guard.json
-          cd trusted-base
-          npx --no-install glitchmuseum guard verify-baseline .glitchmuseum/guard.json .pr-proposed-guard.json --json
-
-      - name: Evaluate PR data-only trace against TRUSTED base contracts (read-only)
-        run: |
-          cp pr-head/artifacts/observed-trace.json trusted-base/.pr-observed.json
-          cd trusted-base
-          npx --no-install glitchmuseum guard check .pr-observed.json --no-record --json
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head:refs/audit/proposed" refs/heads/guard-receipts:refs/audit/receipts
+          git cat-file -e "$HEAD_SHA^{commit}"
+          receipt_ref=$(git rev-parse refs/audit/receipts)
+          [[ "$receipt_ref" =~ ^[0-9a-f]{40}$ ]]
+          # The protected receipt is written by the independent recording job.
+          # Reject queued/replaced heads, deleted contracts and unreviewed baseline changes.
+          test "$(git rev-parse refs/audit/proposed)" = "$HEAD_SHA"
+          git diff --quiet HEAD "$HEAD_SHA" -- .glitchmuseum/contracts
+          evidence_dir=$(mktemp -d .guard-input.XXXXXXXX)
+          copy_blob() {
+            local commit=$1 path=$2 limit=$3 output=$4
+            local spec="$commit:$path"
+            test "$(git ls-tree "$commit" -- "$path" | cut -d' ' -f1)" = 100644
+            test "$(git cat-file -t "$spec")" = blob
+            test "$(git cat-file -s "$spec")" -le "$limit"
+            git cat-file blob "$spec" > "$output"
+          }
+          copy_blob "$HEAD_SHA" .glitchmuseum/guard.json 1048576 "$evidence_dir/guard.json"
+          copy_blob "$HEAD_SHA" artifacts/observed-trace.json 1048576 "$evidence_dir/observed.json"
+          copy_blob "$receipt_ref" "receipts/$HEAD_SHA.json" 1024 "$evidence_dir/receipt.json"
+          digest=$(sha256sum "$evidence_dir/observed.json" | cut -d' ' -f1)
+          jq -se --arg sha "$HEAD_SHA" --arg digest "$digest" 'length == 1 and (.[0] | .commit == $sha and .sha256 == $digest and .status == "complete")' "$evidence_dir/receipt.json" > /dev/null
+          ./node_modules/.bin/glitchmuseum guard verify-baseline .glitchmuseum/guard.json "$evidence_dir/guard.json" --json
+          ./node_modules/.bin/glitchmuseum guard check "$evidence_dir/observed.json" --no-record --json
