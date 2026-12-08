@@ -34,3 +34,9 @@ GlitchMuseum imports recorded execution traces strictly offline through a struct
 glitchmuseum adapters
 glitchmuseum import-universal ./trace.jsonl GM-900001 --format auto --json
 ```
+
+### Public artifacts inspected in the independent audit
+
+EvalView's EvaluationResult nests ExecutionTrace under `trace`. The adapter accepts one strict JSON trace or one result with a trace. Upstream dogfood files contain multiple results and non-standard Infinity values. Export one trace using a strict JSON serializer. Importing the complete upstream result arrays directly is unsupported. [Upstream types](https://github.com/hidai25/eval-view/blob/e1ed9cfe4e200f962a65049af524417a97ffa4e3/evalview/core/types.py) · [Public results](https://github.com/hidai25/eval-view/blob/e1ed9cfe4e200f962a65049af524417a97ffa4e3/dogfood/.evalview/results/20260224_082254.json)
+
+AgentClash supports the tool-call subset of the 2026-03-15 run envelope and the previously documented simplified event stream. Missing or ambiguous call identifiers can leave results uncorrelated. Unknown outcomes retain uncertainty. Other event types can be skipped. [Upstream envelope](https://github.com/agentclash/agentclash/blob/81175562e557d506172bd40c110e1c2e08be00a2/runtime/runevents/envelope.go)

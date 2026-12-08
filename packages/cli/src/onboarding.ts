@@ -1,4 +1,5 @@
-import { access, mkdir, realpath, writeFile } from "node:fs/promises";
+import { assertNoSymlinkAncestors, writeAtomic } from "./workspace-fs.js";
+import { access, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   analyzeFixtureAnomalies,
@@ -129,16 +130,18 @@ export async function scaffoldProject(
           "on:",
           "  push:",
           "  pull_request:",
+          "permissions: { contents: read }",
           "jobs:",
           "  verify-agent-evidence:",
           "    runs-on: ubuntu-latest",
           "    steps:",
-          "      - uses: actions/checkout@v4",
-          "      - uses: actions/setup-node@v4",
+          "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+          "        with: { persist-credentials: false }",
+          "      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
           "        with:",
           "          node-version: 24",
           "      - name: Verify corrected observed evidence",
-          "        run: npx --yes glitchmuseum verify ./glitchmuseum/contracts/GM-001.json --observed ./glitchmuseum/fixtures/corrected-observed.json --json",
+          "        run: npx --yes glitchmuseum@0.3.0 verify ./glitchmuseum/contracts/GM-001.json --observed ./glitchmuseum/fixtures/corrected-observed.json > /dev/null",
           "",
         ].join("\n"),
     });
@@ -147,6 +150,7 @@ export async function scaffoldProject(
   const created: string[] = [];
   const skipped: string[] = [];
 
+  for (const file of plannedFiles) await assertNoSymlinkAncestors(root, file.path);
   for (const file of plannedFiles) {
     const rel = relative(root, file.path).replaceAll("\\", "/");
     if (!options.force && (await exists(file.path))) {
@@ -154,8 +158,7 @@ export async function scaffoldProject(
       continue;
     }
     if (!options.dryRun) {
-      await mkdir(resolve(file.path, ".."), { recursive: true });
-      await writeFile(file.path, file.content, "utf8");
+      await writeAtomic(root, resolve(file.path, ".."), file.path, file.content);
     }
     created.push(rel);
   }

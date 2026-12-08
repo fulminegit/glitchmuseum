@@ -1,17 +1,13 @@
-import { createHash } from "node:crypto";
-import { constants, watch } from "node:fs";
+import { assertNoSymlinkAncestors, readBoundedFileSafe, readWorkspaceText, within, withStoreLock, writeAtomic } from "./workspace-fs.js";
+import { watch } from "node:fs";
 import {
-  lstat,
   mkdir,
-  open,
   readdir,
-  readFile,
   realpath,
   rename,
   rm,
-  writeFile,
 } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve } from "node:path";
 import {
   analyzeFixtureAnomalies,
   buildSafeSentinelReport,
@@ -61,42 +57,6 @@ const configFileName = "sentinel.config.json";
 const storeFileName = "sentinel.store.json";
 const traceExtension = /[.](json|jsonl|ndjson)$/i;
 
-function within(root: string, target: string): boolean {
-  const rel = relative(root, target);
-  return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
-}
-
-/**
- * Walks every path component from `root` to `targetPath` using `lstat` so
- * intermediate symlink/junction swaps are caught even on platforms where
- * O_NOFOLLOW is unavailable (Windows) or only protects the final component.
- */
-async function assertNoSymlinkAncestors(
-  root: string,
-  targetPath: string,
-): Promise<void> {
-  if (!within(root, targetPath)) {
-    throw new Error("Path escapes the current working directory.");
-  }
-  const rel = relative(root, targetPath);
-  if (!rel || rel === ".") return;
-  const segments = rel.split(/[\\/]+/).filter(Boolean);
-  let current = root;
-  for (const segment of segments) {
-    current = join(current, segment);
-    const info = await lstat(current).catch((err: NodeJS.ErrnoException) => {
-      if (err.code === "ENOENT") return null;
-      throw err;
-    });
-    if (!info) break;
-    if (info.isSymbolicLink()) {
-      throw new Error(
-        "Sentinel refuses symbolic links or directory junctions in any path component.",
-      );
-    }
-  }
-}
-
 async function resolveAuthorizedDir(root: string, dirArg: string): Promise<{
   absolute: string;
   relativePath: string;
@@ -126,71 +86,6 @@ async function resolveAuthorizedDir(root: string, dirArg: string): Promise<{
   return { absolute: real, relativePath: rel };
 }
 
-/**
- * Race-resistant bounded file read:
- * walks every ancestor segment via lstat, rejects symlinks/junctions (plus O_NOFOLLOW on POSIX),
- * verifies inode/device identity on the open handle, checks fstat size, detects concurrent growth,
- * and returns raw SHA-256 content hash.
- */
-async function readBoundedFileSafe(
-  root: string,
-  fullPath: string,
-  limit: number,
-): Promise<{ text: string; size: number; mtimeMs: number; contentHash: string }> {
-  await assertNoSymlinkAncestors(root, fullPath);
-  const entryStat = await lstat(fullPath);
-  if (entryStat.isSymbolicLink() || !entryStat.isFile()) {
-    throw new Error("Skipped non-regular file or symbolic link.");
-  }
-  const realFile = await realpath(fullPath);
-  if (!within(root, realFile)) {
-    throw new Error("Resolved trace file escapes the current working directory.");
-  }
-  const handle = await open(
-    realFile,
-    constants.O_RDONLY |
-      (constants.O_NONBLOCK ?? 0) |
-      (constants.O_NOFOLLOW ?? 0),
-  );
-  try {
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > limit) {
-      throw new Error(`Skipped file larger than ${limit} bytes.`);
-    }
-    if (
-      entryStat.ino > 0 &&
-      stat.ino > 0 &&
-      (stat.ino !== entryStat.ino || stat.dev !== entryStat.dev)
-    ) {
-      throw new Error(
-        "Trace file identity changed concurrently during open (possible path swap).",
-      );
-    }
-    const buffer = Buffer.alloc(stat.size + 1);
-    let offset = 0;
-    while (offset < buffer.length) {
-      const { bytesRead } = await handle.read(
-        buffer,
-        offset,
-        buffer.length - offset,
-        offset,
-      );
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-    }
-    if (offset > stat.size) {
-      throw new Error("Trace file changed concurrently during read.");
-    }
-    const slice = buffer.subarray(0, offset);
-    const contentHash =
-      "sha256:" + createHash("sha256").update(slice).digest("hex");
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(slice);
-    return { text, size: stat.size, mtimeMs: stat.mtimeMs, contentHash };
-  } finally {
-    await handle.close();
-  }
-}
-
 /** Detects a likely in-progress partial write (unterminated trailing JSON object/array line). */
 function looksLikePartialWrite(text: string): boolean {
   const trimmed = text.trimEnd();
@@ -214,128 +109,11 @@ async function sentinelPaths() {
   };
 }
 
-async function writeAtomic(
-  root: string,
-  dir: string,
-  targetPath: string,
-  content: string,
-) {
-  await assertNoSymlinkAncestors(root, dir);
-  await mkdir(dir, { recursive: true });
-  await assertNoSymlinkAncestors(root, targetPath);
-  const suffix = `${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`;
-  const tempPath = `${targetPath}.tmp.${suffix}`;
-  try {
-    await writeFile(tempPath, content, "utf8");
-    await rename(tempPath, targetPath);
-  } catch (err) {
-    await rm(tempPath, { force: true }).catch(() => undefined);
-    throw err;
-  }
-}
-
-function isPidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    // EPERM means the process exists but belongs to another user/privilege level.
-    return code === "EPERM";
-  }
-}
-
-async function readLockOwner(
-  lockPath: string,
-): Promise<{ pid?: number; nonce?: string; startedAt?: number } | null> {
-  try {
-    const raw = await readFile(lockPath, "utf8");
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return {
-      ...(typeof parsed.pid === "number" && { pid: parsed.pid }),
-      ...(typeof parsed.nonce === "string" && { nonce: parsed.nonce }),
-      ...(typeof parsed.startedAt === "number" && { startedAt: parsed.startedAt }),
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function withStoreLock<T>(
-  root: string,
-  dir: string,
-  fn: () => Promise<T>,
-): Promise<T> {
-  await assertNoSymlinkAncestors(root, dir);
-  await mkdir(dir, { recursive: true });
-  const lockPath = join(dir, "sentinel.lock");
-  const myNonce = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
-  let acquired = false;
-  let activeHolderPid: number | undefined;
-
-  for (let attempt = 0; attempt < 25; attempt++) {
-    try {
-      const handle = await open(
-        lockPath,
-        constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
-      );
-      try {
-        await handle.writeFile(
-          JSON.stringify({ pid: process.pid, nonce: myNonce, startedAt: Date.now() }) + "\n",
-          "utf8",
-        );
-      } finally {
-        await handle.close();
-      }
-      acquired = true;
-      break;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== "EEXIST") throw err;
-      const owner = await readLockOwner(lockPath);
-      if (owner?.pid !== undefined) {
-        if (!isPidAlive(owner.pid)) {
-          // Owner process is demonstrably gone (ESRCH) -> safe to clean dead lock
-          await rm(lockPath, { force: true }).catch(() => undefined);
-          continue;
-        }
-        // Owner PID is alive -> NEVER break an active lock!
-        activeHolderPid = owner.pid;
-      } else {
-        // Unparseable or empty lock file: only clean if older than 30s to avoid racing writer init
-        const stale = await lstat(lockPath).catch(() => null);
-        if (stale && Date.now() - stale.mtimeMs > 30_000) {
-          await rm(lockPath, { force: true }).catch(() => undefined);
-          continue;
-        }
-      }
-      await new Promise((res) => setTimeout(res, 25));
-    }
-  }
-  if (!acquired) {
-    throw new Error(
-      activeHolderPid !== undefined
-        ? `Sentinel local store lock is actively held by PID ${activeHolderPid}. Refusing to break an active lock.`
-        : "Could not acquire Sentinel local store lock after bounded retries.",
-    );
-  }
-  try {
-    return await fn();
-  } finally {
-    // Only remove the lockfile if our own nonce still owns it
-    const current = await readLockOwner(lockPath);
-    if (current?.nonce === myNonce) {
-      await rm(lockPath, { force: true }).catch(() => undefined);
-    }
-  }
-}
-
 async function readConfig(configPath: string): Promise<SentinelConfig | null> {
   try {
-    const raw = await readFile(configPath, "utf8");
+    const raw = await readWorkspaceText(configPath, maxJsonBytes);
     const parsed = parseJson(raw) as Partial<SentinelConfig>;
-    if (!Array.isArray(parsed.watchedDirs)) return null;
+    if (!Array.isArray(parsed.watchedDirs)) throw new Error("Missing watched directories.");
     const minSev =
       parsed.minSeverity === "low" ||
       parsed.minSeverity === "medium" ||
@@ -370,8 +148,9 @@ async function readConfig(configPath: string): Promise<SentinelConfig | null> {
         : [],
       ...(minSev && { minSeverity: minSev }),
     };
-  } catch {
-    return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error("Invalid or unreadable Sentinel configuration.");
   }
 }
 
@@ -385,14 +164,14 @@ function createFreshStore(): SentinelStore {
   };
 }
 
-async function readStoreWithDiagnostics(storePath: string): Promise<{
+async function readStoreWithDiagnostics(storePath: string, recover = false): Promise<{
   store: SentinelStore;
   recoveredFromCorruption: boolean;
   corruptionBackup?: string | undefined;
 }> {
   let raw: string;
   try {
-    raw = await readFile(storePath, "utf8");
+    raw = await readWorkspaceText(storePath, 8 * maxJsonBytes);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       return { store: createFreshStore(), recoveredFromCorruption: false };
@@ -428,8 +207,9 @@ async function readStoreWithDiagnostics(storePath: string): Promise<{
       recoveredFromCorruption: false,
     };
   } catch {
+    if (!recover) throw new Error("Corrupt Sentinel store. Run a locked scan to recover.");
     const backupPath = `${storePath}.corrupt.${Date.now()}`;
-    await rename(storePath, backupPath).catch(() => undefined);
+    await rename(storePath, backupPath);
     return {
       store: createFreshStore(),
       recoveredFromCorruption: true,
@@ -546,7 +326,7 @@ export async function sentinelScan(options: {
 
   return withStoreLock(root, dir, async () => {
     const { store, recoveredFromCorruption } =
-      await readStoreWithDiagnostics(storePath);
+      await readStoreWithDiagnostics(storePath, true);
     const incoming: SentinelSessionRecord[] = [];
     const errors: { file: string; reason: string }[] = [];
     const deferredPartialWrites: string[] = [];
@@ -633,6 +413,9 @@ export async function sentinelScan(options: {
 
     const merged = mergeSentinelSessions(store.sessions, incoming, maxSessions);
     store.sessions = merged.sessions;
+    const retained = new Set(merged.sessions.map((session) => session.sessionHash));
+    store.cursors = Object.fromEntries(Object.entries(store.cursors)
+      .filter(([, cursor]) => retained.has(cursor.sessionHash)).slice(-maxSessions));
     await writeStore(root, dir, storePath, store);
 
     return {
@@ -719,7 +502,7 @@ export async function sentinelStart(options: {
     while (!stopped) {
       const current = await readStore(storePath);
       if (current.state === "stopped") break;
-      if (current.state !== "paused" && dirty) {
+      if (current.state !== "paused" && (dirty || watchers.length < resolvedDirs.length)) {
         dirty = false;
         const result = await sentinelScan({
           dir: options.dir,

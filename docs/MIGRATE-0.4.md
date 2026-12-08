@@ -24,3 +24,7 @@ GlitchMuseum v0.4.0 is designed to be **non-breaking** for GlitchSpec 1.0.0 cont
 - **Universal Trace Importer 2.0**: `glitchmuseum import-universal`, `glitchmuseum adapters`, `importUniversalTrace()`, `registerTraceAdapter()`
 - **Agent Diff 2.0**: `glitchmuseum compare --detailed` and `compareEvidenceDetailed()`
 - **Deterministic Runner**: `glitchmuseum run-suite` and `runDeterministicSuite()`
+
+### Independent audit candidate
+
+The legacy independent-observation boolean is always false for offline synthesis. Use `verificationTier`, `validationScope` and `authenticityStatus` for their separate meanings. The origin `observed-with-declared-hashes` records a caller declaration. Shareable Sentinel summaries omit session hashes. Local session identifiers now cover the full observed fixture. Previously stored session IDs remain readable until retention or purge. Use a matching v0.4.0 evaluator for contracts containing a passing-receipt selector. The public v0.3.0 Action will reject such contracts.

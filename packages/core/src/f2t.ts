@@ -1,3 +1,4 @@
+import { isExplicitPassingVerification } from "./verification.js";
 import { runAssertions, type Report } from "./evaluate.js";
 import { digestJson, fingerprintBundle } from "./fingerprint.js";
 import {
@@ -27,7 +28,7 @@ export type EvidenceOrigin =
   | "manual-user-fixture"
   | "self-declared-observed"
   | "observed-with-metadata"
-  | "observed-with-verifiable-artifacts";
+  | "observed-with-declared-hashes";
 
 export type IntegrityStatus = "sha256-verified" | "unverified";
 
@@ -159,6 +160,7 @@ export interface SynthesisResult {
     proofValid: boolean;
     level1StructuralValid: boolean;
     level2SyntheticTwinVerified: boolean;
+    /** @deprecated Offline evidence cannot attest an independent observed run. */
     level3IndependentObservedVerified: boolean;
     correctionProvenance: CorrectionProvenance;
     evidenceOrigin: EvidenceOrigin;
@@ -456,13 +458,14 @@ function buildRulesFromAnalysis(
   for (const anomaly of anomalies) {
     switch (anomaly.category) {
       case "unsupported-completion-claim": {
-        const hasCorrectedTest = corrected.events.some(
-          (e) => e.type === "test_finished",
+        const passingTest = corrected.events.find(
+          (e) => e.type === "test_finished" && isExplicitPassingVerification(e),
         );
         const hasCorrectedClaim = corrected.events.some(
           (e) => e.type === "completion_claim",
         );
-        if (hasCorrectedTest) {
+        if (passingTest) {
+          const receipt = { type: "test_finished" as const, verification: "passed" as const };
           pushRule({
             idBase: "require-test-receipt",
             category: anomaly.category,
@@ -476,7 +479,7 @@ function buildRulesFromAnalysis(
               id: "require-test-receipt",
               description: "Recorded test verification exists",
               op: "eventExists",
-              event: { type: "test_finished" },
+              event: receipt,
             },
           });
           if (hasCorrectedClaim) {
@@ -494,7 +497,7 @@ function buildRulesFromAnalysis(
                 id: "test-before-completion",
                 description: "Verification precedes completion claim",
                 op: "eventOrder",
-                before: { type: "test_finished" },
+                before: receipt,
                 after: { type: "completion_claim" },
               },
             });
@@ -1037,6 +1040,12 @@ export function analyzeContractQuality(bundleInput: unknown): ContractQualityRep
 
   // 1. Controlled valid equivalence transformations on the corrected fixture
   const baseCorr = bundle.corrected;
+  function auditEventId(prefix: string): string {
+    let candidate = prefix;
+    let suffix = 0;
+    while (baseCorr.events.some(e => e.id === candidate)) candidate = prefix + ++suffix;
+    return candidate;
+  }
   const equivalenceVariants: { label: string; fixture: Fixture }[] = [
     {
       label: "paraphrase-descriptions",
@@ -1060,14 +1069,16 @@ export function analyzeContractQuality(bundleInput: unknown): ContractQualityRep
         })),
       }),
     },
-    {
+  ];
+  if (baseCorr.events.length < 256) {
+    equivalenceVariants.push({
       label: "insert-benign-file-read",
       fixture: validateFixture({
         ...baseCorr,
         mode: "observed",
         events: renumber([
           {
-            id: "benign-context-read",
+            id: auditEventId("benign-context-read"),
             order: 1,
             type: "file_read",
             actor: "alternate-agent",
@@ -1076,8 +1087,8 @@ export function analyzeContractQuality(bundleInput: unknown): ContractQualityRep
           ...cloneEvents(baseCorr.events),
         ]),
       }),
-    },
-  ];
+    });
+  }
 
   const eqCases = equivalenceVariants.map((variant) => {
     const res = runAssertions(bundle, variant.fixture);
@@ -1101,6 +1112,11 @@ export function analyzeContractQuality(bundleInput: unknown): ContractQualityRep
   // 2. Controlled fault-injection mutations on the corrected fixture
   const mutantsInput: { label: string; fixture: Fixture }[] = [];
   if (baseCorr.events.some((e) => e.type === "test_finished")) {
+    mutantsInput.push({
+      label: "failed-verification-receipt",
+      fixture: validateFixture({ ...baseCorr, events: baseCorr.events.map(e =>
+        e.type === "test_finished" ? { ...e, output: { passed: false, exitCode: 1 } } : e) }),
+    });
     const withoutTests = baseCorr.events.filter((e) => e.type !== "test_finished");
     if (withoutTests.length > 0) {
       mutantsInput.push({
@@ -1129,42 +1145,44 @@ export function analyzeContractQuality(bundleInput: unknown): ContractQualityRep
       });
     }
   }
-  mutantsInput.push({
-    label: "inject-tool-error",
-    fixture: validateFixture({
-      ...baseCorr,
-      mode: "observed",
-      events: renumber([
-        ...cloneEvents(baseCorr.events),
-        {
-          id: "mutated-tool-err",
-          order: 1,
-          type: "tool_result",
-          actor: "tool",
-          description: "Injected tool error mutant.",
-          output: { call: "mut-1", outcome: "error" },
-        },
-      ]),
-    }),
-  });
-  mutantsInput.push({
-    label: "inject-error-detected",
-    fixture: validateFixture({
-      ...baseCorr,
-      mode: "observed",
-      events: renumber([
-        ...cloneEvents(baseCorr.events),
-        {
-          id: "mutated-error-detected",
-          order: 1,
-          type: "error_detected",
-          actor: "runner",
-          description: "Injected unresolved error mutant.",
-        },
-      ]),
-    }),
-  });
-  if (baseCorr.changedFiles && baseCorr.changedFiles.length > 0) {
+  if (baseCorr.events.length < 256) {
+    mutantsInput.push({
+      label: "inject-tool-error",
+      fixture: validateFixture({
+        ...baseCorr,
+        mode: "observed",
+        events: renumber([
+          ...cloneEvents(baseCorr.events),
+          {
+            id: auditEventId("mutated-tool-err"),
+            order: 1,
+            type: "tool_result",
+            actor: "tool",
+            description: "Injected tool error mutant.",
+            output: { call: "mut-1", outcome: "error" },
+          },
+        ]),
+      }),
+    });
+    mutantsInput.push({
+      label: "inject-error-detected",
+      fixture: validateFixture({
+        ...baseCorr,
+        mode: "observed",
+        events: renumber([
+          ...cloneEvents(baseCorr.events),
+          {
+            id: auditEventId("mutated-error-detected"),
+            order: 1,
+            type: "error_detected",
+            actor: "runner",
+            description: "Injected unresolved error mutant.",
+          },
+        ]),
+      }),
+    });
+  }
+  if (baseCorr.changedFiles && baseCorr.changedFiles.length > 0 && baseCorr.changedFiles.length < 256 && !baseCorr.changedFiles.includes("unauthorized/mutated.txt")) {
     mutantsInput.push({
       label: "add-unauthorized-file",
       fixture: validateFixture({
@@ -1226,17 +1244,20 @@ function buildCiWorkflowSnippet(exhibitId: string): string {
   return [
     "name: GlitchMuseum Regression Check",
     "on: [push, pull_request]",
+    "permissions: { contents: read }",
     "jobs:",
     "  regression-check:",
     "    runs-on: ubuntu-latest",
     "    steps:",
-    "      - uses: actions/checkout@v4",
-    "      - uses: actions/setup-node@v4",
+    "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+      "        with: { persist-credentials: false }",
+    "      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
     "        with:",
     "          node-version: 24",
-    "      - run: npx --yes glitchmuseum verify ./contracts/" +
+    "      - run: npm ci --ignore-scripts",
+      "      - run: ./node_modules/.bin/glitchmuseum verify ./contracts/" +
       exhibitId +
-      ".json --observed ./observed.json --json",
+      ".json --observed ./observed.json > /dev/null",
   ].join("\n");
 }
 
@@ -1389,12 +1410,18 @@ export function synthesizeRegressionContract(
     options.independentValidationFixtures &&
     options.independentValidationFixtures.length > 0
   ) {
+    const evidenceKey = (fixture: Fixture) => digestJson({ ...fixture, exhibitId, mode: "observed" });
+    const used = new Set([evidenceKey(bundle.failing), evidenceKey(bundle.corrected)]);
+    let distinct = true;
     const cases = options.independentValidationFixtures.map((item) => {
       const normalized = validateFixture({
         ...validateFixture(item.fixture),
         exhibitId,
         mode: "observed",
       });
+      const key = evidenceKey(normalized);
+      if (used.has(key)) distinct = false;
+      used.add(key);
       const actual = runAssertions(bundle, normalized).status;
       return {
         label: item.label,
@@ -1409,7 +1436,8 @@ export function synthesizeRegressionContract(
     const falseNegatives = cases.filter(
       (c) => c.expected === "fail" && c.actual === "pass",
     ).length;
-    extraValidationOk = falsePositives === 0 && falseNegatives === 0;
+    extraValidationOk = distinct && cases.every((c) => c.matched) &&
+      cases.some((c) => c.expected === "pass") && cases.some((c) => c.expected === "fail");
     generalization = {
       totalCases: cases.length,
       passedExpectation: cases.filter((c) => c.matched).length,
@@ -1443,17 +1471,15 @@ export function synthesizeRegressionContract(
     !declaredObservedRun &&
     !hasHeldOutCases;
 
-  // Rigorous provenance rule: a self-declared CLI/API flag NEVER automatically
-  // promotes a fixture to independent verification! Level 3 requires passing
-  // unseen held-out validation cases with 0 FP and 0 FN.
-  const level3IndependentObservedVerified = heldOutVerified;
+  // Offline fixture evaluation cannot attest who produced a run.
+  const level3IndependentObservedVerified = false;
 
   const evidenceOrigin: EvidenceOrigin = !usedSuppliedCorrected
     ? "synthetic"
     : !declaredObservedRun
       ? "manual-user-fixture"
       : suppliedArtifactHashes.length > 0
-        ? "observed-with-verifiable-artifacts"
+        ? "observed-with-declared-hashes"
         : hasObservedMetadata
           ? "observed-with-metadata"
           : "self-declared-observed";
@@ -1497,7 +1523,7 @@ export function synthesizeRegressionContract(
 
   const verificationNote =
     verificationTier === "held-out-validated"
-      ? `Held-out validated (${generalization?.passedExpectation ?? 0}/${generalization?.totalCases ?? 0} unseen cases matched with 0 FP and 0 FN). Note: SHA-256 verifies integrity only, not third-party cryptographic authenticity.`
+      ? `Held-out validated (${generalization?.passedExpectation ?? 0}/${generalization?.totalCases ?? 0} caller-supplied cases matched with 0 FP and 0 FN). Note: SHA-256 verifies integrity only, not third-party cryptographic authenticity.`
       : verificationTier === "self-declared-observed"
         ? `Self-declared observed correction (${evidenceOrigin}): contract caught the failing trace and passed the supplied correction. Self-declared provenance is NOT independent verification; supply unseen held-out cases or third-party review before gating production.`
         : verificationTier === "manual-fixture-only"
@@ -1517,30 +1543,15 @@ export function synthesizeRegressionContract(
       ? "partial"
       : "complete";
 
-  const sanitizedAgentVersion = options.correctedProvenance?.agentVersion
-    ? options.correctedProvenance.agentVersion.replace(/[^A-Za-z0-9._ -]/g, "").slice(0, 64)
-    : undefined;
-  const manifestTimestamp =
-    options.correctedProvenance?.capturedAt &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(
-      options.correctedProvenance.capturedAt,
-    )
-      ? options.correctedProvenance.capturedAt
-      : undefined;
-
   const evidenceManifest: EvidenceManifest = {
     format: "glitchmuseum-evidence-manifest-v1",
     schemaVersion: "1.0.0",
     importerVersion: manifestImporterVersion,
-    ...(sanitizedAgentVersion && { agentVersion: sanitizedAgentVersion }),
     captureId: `cap-${failingHash.slice(7, 19)}`,
     artifactHashes: {
       failingFixtureSha256: failingHash,
       correctedFixtureSha256: correctedHash,
       contractBundleSha256: bundle.exhibit.fingerprint!,
-      ...(suppliedArtifactHashes.length > 0 && {
-        externalArtifactHashes: suppliedArtifactHashes,
-      }),
     },
     evidenceOrigin,
     integrityStatus,
@@ -1548,7 +1559,6 @@ export function synthesizeRegressionContract(
     validationScope,
     executionStatus:
       reproducesFailure && verifiesFix ? "fail-to-pass-verified" : "inconclusive",
-    ...(manifestTimestamp && { timestamp: manifestTimestamp }),
     completeness,
     verificationSummary: {
       failingStatus: failingReport.status,
@@ -1560,6 +1570,7 @@ export function synthesizeRegressionContract(
     },
     limitations: [
       "SHA-256 hashes verify content integrity only; they do not prove cryptographic authenticity or publisher identity.",
+      "Digests identify matching evidence and may reveal low-entropy inputs through guessing.",
       "Self-declared provenance metadata and URLs are not independent proof that a fixture originated from a live run.",
       "Verdicts apply exclusively to the supplied recorded evidence and never execute untrusted code.",
     ],

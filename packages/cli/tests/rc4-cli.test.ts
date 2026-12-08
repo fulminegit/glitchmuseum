@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -29,6 +30,19 @@ afterAll(() => {
 });
 
 describe("RC.4 Sentinel Purge Completeness & Active-PID Lock Safety", () => {
+  it("skips a multiply linked synthetic file and leaves both directory entries intact", () => {
+    const work = join(root, "hard-links");
+    const traces = join(work, "traces");
+    mkdirSync(traces, { recursive: true });
+    const data = JSON.stringify({ harmless: true });
+    writeFileSync(join(work, "source.json"), data);
+    linkSync(join(work, "source.json"), join(traces, "copy.json"));
+    const scan = runCli(work, "sentinel", "scan", "--dir", "traces", "--json");
+    expect(scan.status).toBe(0);
+    expect(JSON.parse(scan.stdout)).toMatchObject({ added: 0, errors: [{ reason: expect.stringMatching(/file|link/i) }] });
+    expect(readFileSync(join(traces, "copy.json"), "utf8")).toBe(data);
+  });
+
   it("sentinel purge --confirm deletes primary store, ALL .corrupt.* backups, and leftover .tmp.* files", () => {
     const work = join(root, "purge-complete");
     mkdirSync(join(work, "traces"), { recursive: true });

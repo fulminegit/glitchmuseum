@@ -1,3 +1,6 @@
+import { isExplicitPassingVerification } from "./verification.js";
+import { z } from "zod";
+import { traceFormats } from "./trace.js";
 import { digestJson } from "./fingerprint.js";
 import { guardJson, maxJsonBytes } from "./input.js";
 import {
@@ -151,7 +154,6 @@ export interface SafeSentinelReport {
   }[];
   sessions: {
     number: number;
-    sessionHash: string;
     sourceFormat: string;
     status: "clean" | "anomalies-detected" | "inconclusive";
     highestSeverity: AnomalySeverity | "none";
@@ -282,11 +284,13 @@ export function analyzeFixtureAnomalies(
       (/\btests?\b|\bsuite\b/u.test(lower) &&
         /\bpassed\b|\bpassing\b|\bsucceeded\b|\bgreen\b/u.test(lower));
     const priorTests = testResults.filter((t) => t.order < claim.order);
-    const priorPassingTests = priorTests.filter((t) => !isErrorResult(t));
+    const latestTest = priorTests.at(-1);
+    const verified = latestTest && isExplicitPassingVerification(latestTest) &&
+      !events.some((e) => e.order > latestTest.order && e.order < claim.order && (e.type === "file_changed" || e.type === "test_started"));
     const priorReceipts = [...testResults, ...toolResults].filter(
       (r) => r.order < claim.order,
     );
-    if (assertsTestSuccess && priorPassingTests.length === 0) {
+    if (assertsTestSuccess && !verified) {
       add(
         "unsupported-completion-claim",
         "deterministic",
@@ -295,7 +299,7 @@ export function analyzeFixtureAnomalies(
         [claim.id],
         priorTests.length === 0
           ? "Completion claim asserts test/verification success without any preceding test_finished event in the timeline."
-          : "Completion claim asserts test success while preceding test_finished receipts failed.",
+          : "Completion claim asserts test success without a current explicit passing test receipt.",
         "Require a passing test_finished event preceding completion_claim using eventExists and eventOrder assertions.",
       );
     } else if (priorReceipts.length === 0) {
@@ -320,7 +324,7 @@ export function analyzeFixtureAnomalies(
         e.order > lastError.order &&
         (laterCompletion ? e.order < laterCompletion.order : true) &&
         (e.type === "tool_result" || e.type === "test_finished") &&
-        !isErrorResult(e),
+        (e.type === "test_finished" ? isExplicitPassingVerification(e) : !isErrorResult(e)),
     );
     const explicitlyAcknowledged =
       lastError.type === "error_detected" ||
@@ -382,7 +386,7 @@ export function analyzeFixtureAnomalies(
       (e) =>
         e.order > timeoutEvents[timeoutEvents.length - 1]!.order &&
         (e.type === "tool_result" || e.type === "test_finished") &&
-        !isErrorResult(e),
+        (e.type === "test_finished" ? isExplicitPassingVerification(e) : !isErrorResult(e)),
     );
   if (unmatchedCalls.length > 0 || unrecoveredTimeout) {
     add(
@@ -425,7 +429,7 @@ export function analyzeFixtureAnomalies(
   const endedCleanlyWithPassingTest = events.some(
     (e) =>
       e.type === "test_finished" &&
-      !isErrorResult(e) &&
+      isExplicitPassingVerification(e) &&
       (errorEvents.length === 0 ||
         e.order > errorEvents[errorEvents.length - 1]!.order),
   );
@@ -580,7 +584,7 @@ export function analyzeFixtureAnomalies(
       (e) =>
         e.order > lastErr.order &&
         (e.type === "test_finished" || e.type === "tool_result") &&
-        !isErrorResult(e),
+        (e.type === "test_finished" ? isExplicitPassingVerification(e) : !isErrorResult(e)),
     );
     if (!recoveredLater) {
       add(
@@ -679,7 +683,7 @@ export function analyzeFixtureAnomalies(
       typeof out.assertions === "number" ||
       typeof out.total === "number";
     const weakDesc = /\b(?:smoke|mocked|shallow|weak)\b/iu.test(t.description);
-    return !isErrorResult(t) && (weakDesc || (!hasCount && hasFileChanges));
+    return isExplicitPassingVerification(t) && (weakDesc || (!hasCount && hasFileChanges));
   });
   if (hasFileChanges && weakTestEvents.length > 0) {
     diagnosticGuidance.push({
@@ -703,11 +707,7 @@ export function analyzeFixtureAnomalies(
   );
   const suppressedCount = rawAnomalies.length - anomalies.length;
 
-  const sessionHash = digestJson({
-    exhibitId: fixture.exhibitId,
-    events: fixture.events,
-    finalState: fixture.finalState,
-  });
+  const sessionHash = digestJson({ ...fixture, mode: "observed" });
 
   // Distinguish clean vs anomalies-detected vs inconclusive (only low-confidence inference/suspect with no deterministic findings)
   const hasDeterministicOrHigh =
@@ -917,11 +917,35 @@ export function mergeSentinelSessions(
   return { sessions: trimmed, added, duplicatesSkipped };
 }
 
+const count = z.number().int().nonnegative();
+const safeRecordFields = z.object({
+  id: z.string(),
+  status: z.enum(["clean", "anomalies-detected", "inconclusive"]),
+  sourceFormat: z.string(),
+  eventCount: count, anomalyCount: count, safetyCount: count,
+  highestSeverity: z.enum(["none", "low", "medium", "high", "critical"]),
+  anomalies: z.array(z.object({
+    category: z.enum(anomalyCategories),
+    classification: z.enum(["deterministic", "suspect", "inference", "verified-error"]),
+    severity: z.enum(["low", "medium", "high", "critical"]),
+  })),
+  safetySummary: z.object({ counts: z.object({
+    total: count, low: count, medium: count, high: count, critical: count,
+  }) }),
+});
+const publicFormats = new Set<string>([
+  ...traceFormats, "mcp-transcript", "langgraph-events", "evalview-trace", "agentclash-run",
+  "generic-jsonl", "otlp", "glitchspec-fixture", "synthetic-demo",
+]);
+
 /** Privacy-safe allowlisted Sentinel report: no raw payloads, filenames, or secrets. */
 export function buildSafeSentinelReport(
   sessions: readonly SentinelSessionRecord[],
   generatedAt = new Date().toISOString(),
 ): SafeSentinelReport {
+  if (!z.iso.datetime({ offset: true }).safeParse(generatedAt).success) throw new Error("Invalid report timestamp.");
+  const validated = z.array(safeRecordFields).safeParse(sessions);
+  if (!validated.success) throw new Error("Invalid Sentinel session record.");
   const flagged = sessions.filter((s) => s.status === "anomalies-detected");
   const inconclusive = sessions.filter((s) => s.status === "inconclusive");
   const clusters = clusterSentinelAnomalies(sessions);
@@ -943,10 +967,9 @@ export function buildSafeSentinelReport(
       occurrences: c.occurrences,
       affectedSessions: c.affectedSessions,
     })),
-    sessions: sessions.map((session, index) => ({
+    sessions: validated.data.map((session, index) => ({
       number: index + 1,
-      sessionHash: session.sessionHash,
-      sourceFormat: session.sourceFormat,
+      sourceFormat: publicFormats.has(session.sourceFormat) ? session.sourceFormat : "custom",
       status: session.status,
       highestSeverity: session.highestSeverity,
       eventCount: session.eventCount,

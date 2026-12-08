@@ -1,4 +1,5 @@
-import { access, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { assertNoSymlinkAncestors, readWorkspaceText, writeAtomic, withStoreLock } from "./workspace-fs.js";
+import { access, realpath } from "node:fs/promises";
 import { join, relative } from "node:path";
 import {
   compareGuardBaselines,
@@ -44,6 +45,7 @@ const contractsSubdir = "contracts";
 async function guardPaths() {
   const root = await realpath(process.cwd());
   const dir = join(root, gmDirName);
+  await assertNoSymlinkAncestors(root, join(dir, contractsSubdir));
   return {
     root,
     dir,
@@ -51,19 +53,6 @@ async function guardPaths() {
     configPath: join(dir, guardConfigName),
     historyPath: join(dir, guardHistoryName),
   };
-}
-
-async function writeAtomic(dir: string, targetPath: string, content: string) {
-  await mkdir(dir, { recursive: true });
-  const suffix = `${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`;
-  const tempPath = `${targetPath}.tmp.${suffix}`;
-  try {
-    await writeFile(tempPath, content, "utf8");
-    await rename(tempPath, targetPath);
-  } catch (err) {
-    await rm(tempPath, { force: true }).catch(() => undefined);
-    throw err;
-  }
 }
 
 function validateGuardConfig(parsed: unknown, label: string): GuardConfig {
@@ -120,6 +109,7 @@ function validateGuardConfig(parsed: unknown, label: string): GuardConfig {
         `Duplicate contract fingerprint in GlitchGuard baseline (${label}).`,
       );
     }
+    if (!Number.isSafeInteger(entry.revision) || (entry.revision ?? 0) < 1) throw new Error("Invalid baseline revision.");
     seenIds.add(entry.exhibitId);
     seenFingerprints.add(entry.fingerprint);
     normalized.push({
@@ -149,7 +139,7 @@ function validateGuardConfig(parsed: unknown, label: string): GuardConfig {
 async function readGuardConfig(configPath: string): Promise<GuardConfig | null> {
   let raw: string;
   try {
-    raw = await readFile(configPath, "utf8");
+    raw = await readWorkspaceText(configPath, maxJsonBytes);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err;
@@ -169,7 +159,7 @@ async function exists(path: string): Promise<boolean> {
 
 async function readGuardHistory(historyPath: string): Promise<GuardHistory> {
   try {
-    const raw = await readFile(historyPath, "utf8");
+    const raw = await readWorkspaceText(historyPath, 4 * maxJsonBytes);
     const parsed = parseJson(raw, 4 * maxJsonBytes) as Partial<GuardHistory>;
     return {
       version: "1.0.0",
@@ -180,7 +170,7 @@ async function readGuardHistory(historyPath: string): Promise<GuardHistory> {
   }
 }
 
-export async function guardInit(
+async function initialize(
   starterBundles: readonly Bundle[],
   options: { dryRun?: boolean | undefined; force?: boolean | undefined },
 ) {
@@ -211,13 +201,14 @@ export async function guardInit(
   };
 
   if (!options.dryRun) {
-    await mkdir(contractsDir, { recursive: true });
+
     await writeAtomic(
+      root,
       contractsDir,
       join(contractsDir, `${gm001.exhibit.id}.json`),
       JSON.stringify(gm001, null, 2) + "\n",
     );
-    await writeAtomic(dir, configPath, JSON.stringify(config, null, 2) + "\n");
+    await writeAtomic(root, dir, configPath, JSON.stringify(config, null, 2) + "\n");
   }
 
   return {
@@ -227,7 +218,7 @@ export async function guardInit(
   };
 }
 
-export async function guardAddContract(bundleArg: string) {
+async function addContract(bundleArg: string) {
   const { root, dir, contractsDir, configPath } = await guardPaths();
   const raw = await readLocalJson(bundleArg);
   const bundle = validateBundle(raw);
@@ -240,8 +231,9 @@ export async function guardAddContract(bundleArg: string) {
 
   const fileName = `${bundle.exhibit.id}-${fp.slice(7, 15)}.json`;
   const contractRel = `${gmDirName}/${contractsSubdir}/${fileName}`;
-  await mkdir(contractsDir, { recursive: true });
+
   await writeAtomic(
+      root,
     contractsDir,
     join(contractsDir, fileName),
     JSON.stringify(bundle, null, 2) + "\n",
@@ -260,6 +252,7 @@ export async function guardAddContract(bundleArg: string) {
   });
   existingConfig.contracts = withoutDuplicate;
   await writeAtomic(
+      root,
     dir,
     configPath,
     JSON.stringify(existingConfig, null, 2) + "\n",
@@ -274,11 +267,11 @@ export async function guardAddContract(bundleArg: string) {
   };
 }
 
-export async function guardCheck(
+async function check(
   inputArg: string,
   options: { format?: string | undefined; record?: boolean | undefined },
 ) {
-  const { dir, configPath, historyPath } = await guardPaths();
+  const { root, dir, configPath, historyPath } = await guardPaths();
   const config = await readGuardConfig(configPath);
   if (!config || !config.contracts.length) {
     throw new Error(
@@ -291,7 +284,7 @@ export async function guardCheck(
     const rawBundle = await readLocalJson(entry.contractPath);
     const validated = validateBundle(rawBundle);
     const actualFp = validated.exhibit.fingerprint ?? fingerprintBundle(validated);
-    if (actualFp !== entry.fingerprint) {
+    if (actualFp !== entry.fingerprint || validated.exhibit.id !== entry.exhibitId || validated.exhibit.revision !== entry.revision) {
       throw new Error(
         `Baseline contract integrity mismatch for ${entry.exhibitId}. Re-add the updated contract explicitly.`,
       );
@@ -301,29 +294,17 @@ export async function guardCheck(
 
   // Accept either a GlitchSpec Fixture JSON or any Universal Trace format
   const rawText = await readLocalTrace(inputArg);
-  let observedFixture: Fixture;
+  let parsed: unknown;
   try {
-    const parsed = parseJson(rawText);
-    const obj =
-      typeof parsed === "object" && parsed !== null
-        ? (parsed as Record<string, unknown>)
-        : undefined;
-    if (obj?.schemaVersion === "1.0.0" && obj.events) {
-      observedFixture = validateFixture(parsed);
-    } else {
-      observedFixture = importUniversalTrace(
-        rawText,
-        bundles[0]!.exhibit.id,
-        options.format ?? "auto",
-      ).fixture;
-    }
+    parsed = parseJson(rawText);
   } catch {
-    observedFixture = importUniversalTrace(
-      rawText,
-      bundles[0]!.exhibit.id,
-      options.format ?? "auto",
-    ).fixture;
+    // JSONL is handled by the importer below.
   }
+  const fixtureInput = parsed !== null && typeof parsed === "object" &&
+    ("schemaVersion" in parsed || "exhibitId" in parsed);
+  const observedFixture: Fixture = fixtureInput
+    ? validateFixture(parsed)
+    : importUniversalTrace(rawText, bundles[0]!.exhibit.id, options.format ?? "auto").fixture;
 
   const history = await readGuardHistory(historyPath);
   const result = evaluateGuardBaseline(bundles, observedFixture, history.runs);
@@ -335,6 +316,7 @@ export async function guardCheck(
         ? nextRuns.slice(nextRuns.length - config.maxHistory)
         : nextRuns;
     await writeAtomic(
+      root,
       dir,
       historyPath,
       JSON.stringify(history, null, 2) + "\n",
@@ -375,4 +357,22 @@ export async function guardHistorySummary() {
     latestRun: history.runs[history.runs.length - 1] ?? null,
     runs: history.runs.slice(-20),
   };
+}
+
+
+async function withGuardLock<T>(fn: () => Promise<T>): Promise<T> {
+  const { root, dir } = await guardPaths();
+  return withStoreLock(root, dir, fn, "guard.lock");
+}
+
+export function guardInit(...args: Parameters<typeof initialize>) {
+  return args[1].dryRun ? initialize(...args) : withGuardLock(() => initialize(...args));
+}
+
+export function guardAddContract(bundleArg: string) {
+  return withGuardLock(() => addContract(bundleArg));
+}
+
+export function guardCheck(...args: Parameters<typeof check>) {
+  return args[1].record === false ? check(...args) : withGuardLock(() => check(...args));
 }

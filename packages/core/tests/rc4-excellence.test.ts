@@ -40,7 +40,7 @@ describe("P0 Rigorous Provenance & Portable Privacy-Safe EvidenceManifest", () =
     expect(synth.verification.level3IndependentObservedVerified).toBe(false);
     expect(synth.verification.verificationTier).toBe("self-declared-observed");
     expect(synth.verification.evidenceOrigin).toBe(
-      "observed-with-verifiable-artifacts",
+      "observed-with-declared-hashes",
     );
     expect(synth.verification.integrityStatus).toBe("sha256-verified");
     expect(synth.verification.authenticityStatus).toBe("unverified-self-declared");
@@ -50,10 +50,9 @@ describe("P0 Rigorous Provenance & Portable Privacy-Safe EvidenceManifest", () =
     expect(synth.evidenceManifest.format).toBe(
       "glitchmuseum-evidence-manifest-v1",
     );
-    expect(synth.evidenceManifest.agentVersion).toBe("codex-cli 0.9.1");
-    expect(synth.evidenceManifest.artifactHashes.externalArtifactHashes).toEqual([
-      `sha256:${"a".repeat(64)}`,
-    ]);
+    expect(synth.evidenceManifest.agentVersion).toBeUndefined();
+    expect(synth.evidenceManifest.timestamp).toBeUndefined();
+    expect(synth.evidenceManifest.artifactHashes.externalArtifactHashes).toBeUndefined();
     const manifestJson = JSON.stringify(synth.evidenceManifest);
     expect(manifestJson).not.toContain("CANARY_MANIFEST_URL_7781");
     expect(manifestJson).not.toContain("private-corp.internal");

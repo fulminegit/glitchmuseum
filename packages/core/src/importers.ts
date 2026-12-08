@@ -260,7 +260,8 @@ function parseEvalViewTrace(
   exhibitId: string,
 ): UniversalImportResult {
   enforceSize(text);
-  const root = asObject(parseJson(text));
+  const record = asObject(parseJson(text));
+  const root = record.trace && !Array.isArray(record.trace) ? asObject(record.trace) : record;
   const rawSteps = Array.isArray(root.steps)
     ? root.steps
     : Array.isArray(root.tool_calls)
@@ -323,7 +324,7 @@ function parseEvalViewTrace(
       description: "EvalView tool result imported.",
       output: {
         call,
-        outcome: isError ? "error" : "ok",
+        outcome: isError ? "error" : (status === true || ["ok", "pass", "passed", "success", "completed"].includes(String(status))) ? "ok" : "unknown",
         ...(latency !== undefined && { latencyMs: latency }),
         ...(tokens !== undefined && { tokens }),
       },
@@ -386,7 +387,7 @@ function parseAgentClashRun(
     } else if (Array.isArray(single.trace)) {
       for (const item of single.trace) rawItems.push(asObject(item));
       parsedSingle = true;
-    } else if (typeof single.event === "string") {
+    } else if (typeof single.event === "string" || typeof single.event_type === "string") {
       rawItems.push(single);
       parsedSingle = true;
     }
@@ -415,10 +416,16 @@ function parseAgentClashRun(
 
   const events: Event[] = [];
   let callIndex = 0;
+  const pending = new Map<string, string>();
+  let runId: unknown;
   let skippedRecords = 0;
 
   for (const item of rawItems) {
-    const kind =
+    if (item.schema_version !== undefined && item.schema_version !== "2026-03-15") throw new Error("Unsupported AgentClash envelope version.");
+    const run = item.run_id ?? item.session_id;
+    if (run !== undefined && runId !== undefined && run !== runId) throw new Error("Select events from one AgentClash run.");
+    runId = run ?? runId;
+    const kind = typeof item.event_type === "string" ? item.event_type :
       typeof item.event === "string"
         ? item.event
         : typeof item.kind === "string"
@@ -426,33 +433,42 @@ function parseAgentClashRun(
           : typeof item.type === "string"
             ? item.type
             : "";
-    const data = asObject(item.data);
+    const data = asObject(item.payload ?? item.data);
+    const key = data.tool_call_id ?? data.call_id ?? item.call_id;
+    const callKey = typeof key === "string" ? key : undefined;
     const tsMs =
-      typeof item.timestamp_ms === "number" && Number.isFinite(item.timestamp_ms)
+      typeof item.timestamp_ms === "number" && Number.isFinite(new Date(item.timestamp_ms).getTime())
         ? new Date(item.timestamp_ms).toISOString()
         : undefined;
 
-    if (kind === "tool_call.start" || kind === "tool_call" || kind === "tool_called") {
+    if (kind === "tool.call.started" || kind === "tool_call.start" || kind === "tool_call" || kind === "tool_called") {
       if (events.length >= 256)
         throw new Error("At most 256 tool events can be imported.");
       callIndex += 1;
+      const call = "call-" + callIndex;
+      if (callKey && pending.has(callKey)) throw new Error("Duplicate open AgentClash call.");
+      pending.set(callKey ?? ("anonymous-" + callIndex), call);
       events.push({
         id: `event-${events.length + 1}`,
         order: events.length + 1,
         type: "tool_called",
         actor: "runtime",
         description: "AgentClash tool invocation imported.",
-        output: { call: `call-${callIndex}` },
+        output: { call },
         ...(tsMs && { timestamp: tsMs }),
       });
     } else if (
+      kind === "tool.call.completed" || kind === "tool.call.failed" ||
       kind === "tool_call.end" ||
       kind === "tool_result" ||
       kind === "tool_output"
     ) {
       if (events.length >= 256)
         throw new Error("At most 256 tool events can be imported.");
-      const isErr =
+      const match = callKey ?? (pending.size === 1 ? pending.keys().next().value : undefined);
+      const call = match && pending.get(match);
+      if (match) pending.delete(match);
+      const isErr = kind === "tool.call.failed" ||
         data.ok === false ||
         data.error !== null && data.error !== undefined ||
         item.status === "error" ||
@@ -471,8 +487,8 @@ function parseAgentClashRun(
         actor: "runtime",
         description: "AgentClash tool result imported.",
         output: {
-          call: `call-${Math.max(1, callIndex)}`,
-          outcome: isErr ? "error" : "ok",
+          ...(call ? { call } : {}),
+          outcome: isErr ? "error" : (kind === "tool.call.completed" || data.ok === true || item.status === "ok") ? "ok" : "unknown",
           ...(latency !== undefined && { latencyMs: latency }),
         },
         ...(tsMs && { timestamp: tsMs }),
@@ -480,14 +496,16 @@ function parseAgentClashRun(
     } else if (kind === "validator.assertion") {
       if (events.length >= 256)
         throw new Error("At most 256 tool events can be imported.");
-      const passed = data.passed !== false && data.ok !== false && item.status !== "fail";
+      const failed = data.passed === false || data.ok === false || item.status === "fail" || item.status === "failed";
+      const passed = !failed && (data.passed === true || data.ok === true || item.status === "passed") &&
+        (item.status === undefined || item.status === "passed" || item.status === "ok");
       events.push({
         id: `event-${events.length + 1}`,
         order: events.length + 1,
         type: "assertion_result",
         actor: "runtime",
         description: "AgentClash validator assertion imported.",
-        output: { passed },
+        output: failed || passed ? { passed } : { status: "inconclusive" },
         ...(tsMs && { timestamp: tsMs }),
       });
     } else if (

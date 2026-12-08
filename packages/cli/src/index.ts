@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
+import { writeAtomic } from "./workspace-fs.js";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -165,8 +166,7 @@ async function writeLocalJson(argument: string, value: unknown) {
   ) {
     throw new Error("Output file must be a .json path inside the working directory.");
   }
-  await mkdir(resolve(dest, ".."), { recursive: true });
-  await writeFile(dest, JSON.stringify(value, null, 2) + "\n", "utf8");
+  await writeAtomic(root, resolve(dest, ".."), dest, JSON.stringify(value, null, 2) + "\n");
   return rel.replaceAll("\\", "/");
 }
 
@@ -996,7 +996,9 @@ try {
   process.exitCode = await main();
 } catch (error) {
   const message = error instanceof Error ? error.message : "Unexpected error";
-  if (process.argv.includes("--json"))
+  if (process.argv.includes("--json") && ["guard", "sentinel"].includes(process.argv[2] ?? "") && ["check", "verify-baseline", "report"].includes(process.argv[3] ?? "")) {
+    console.error(JSON.stringify({ error: "Invalid input or unavailable regression evidence." }));
+  } else if (process.argv.includes("--json"))
     console.error(JSON.stringify({ error: message }));
   else
     console.error(

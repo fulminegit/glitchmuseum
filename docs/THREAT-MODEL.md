@@ -27,3 +27,11 @@ Risk status taxonomy: **Mitigated** · **Partially Mitigated** · **Accepted** �
 1. **Cross-OS POSIX verification (`Unverified` / `Release Blocker`):** Execute the full CI matrix on Linux and macOS (Node 24/26, Python 3.10–3.14) to verify `O_NOFOLLOW`, `fstat` `dev`/`ino`, and POSIX permissions directly.
 2. **Interactive VS Code GUI command smoke test (`Unverified`):** `.vsix` packaging, manifest/license audit, and isolated profile install/uninstall were verified via `code.cmd`; interactive palette invocation of `glitchmuseum.analyzeTrace` inside a live GUI window should be confirmed before Marketplace/Open VSX release.
 3. **Live MCP Registry schema check (`Release Blocker`):** Run the official MCP Registry publisher validator against `packages/mcp-server/server.json` (`0.4.0`) before publishing.
+
+## Independent audit changes
+
+Workspace reads for scanner inputs, configuration, locks and stored JSON use bounded, single-link regular file handles. Temporary files use exclusive creation with restricted permissions. On platforms with weaker filesystem semantics, hostile same-user directory swaps remain outside the guarantee. The store is intended for a local disk. If a process dies before writing its lock owner or while holding the recovery lock, stop all workspace writers, inspect the lock and remove it manually. PID reuse can delay recovery.
+
+The portable session report drops session hashes, restricts source format and category values, and projects numeric counts. Scan diagnostics, detailed comparisons, local history and raw bridge responses are private debugging output. The evidence manifest contains reproducible fixture and bundle digests. Treat those digests as linkable and susceptible to guessing from a small candidate set. Raw version labels, capture timestamps and caller-supplied artifact digests are excluded from that manifest.
+
+The consumer two-ref gate requires a protected workflow source and a protected receipt from a separately trusted evidence producer. The example fails closed when these receipts are absent. Review the consumer setup before relying on its check. The local doctor reads configuration and reports requirements without launching external tools.

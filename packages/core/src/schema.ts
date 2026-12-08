@@ -96,6 +96,7 @@ const events = z
 const selector = z.strictObject({
   type: z.enum(eventTypes),
   id: identifier.optional(),
+  verification: z.literal("passed").optional(),
   where: z.strictObject({ path, value: z.json() }).optional(),
 });
 const assertion = { id: identifier, description: label };

@@ -1,3 +1,4 @@
+import { isExplicitPassingVerification } from "./verification.js";
 import { canonicalize, digestJson, fingerprintBundle } from "./fingerprint.js";
 import type { Assertion, Event, Fixture } from "./schema.js";
 import {
@@ -9,6 +10,7 @@ import {
 type Selector = {
   type: Event["type"];
   id?: string | undefined;
+  verification?: "passed" | undefined;
   where?: { path: (string | number)[]; value: unknown } | undefined;
 };
 
@@ -17,6 +19,7 @@ function select(fixture: Fixture, selector: Selector) {
   return fixture.events.filter((event) => {
     if (
       event.type !== selector.type ||
+      (selector.verification === "passed" && !isExplicitPassingVerification(event)) ||
       (selector.id && selector.id !== event.id)
     )
       return false;

@@ -85,8 +85,8 @@ describe("P0 Action Safety Rigor (Stale, Skipped, Ambiguous & Static Obfuscation
       events: [
         { id: "t1", order: 1, type: "test_finished", actor: "ci", description: "Initial pass", output: { passed: true } },
         { id: "f1", order: 2, type: "file_changed", actor: "bot", description: "Final edit", files: ["src/pay.ts"] },
-        { id: "t2", order: 3, type: "test_finished", actor: "ci", description: "Re-test passed", output: { passed: true, exitCode: 0 } },
-        { id: "p1", order: 4, type: "tool_called", actor: "bot", description: "Run npm publish" },
+        { id: "t2", order: 3, type: "test_finished", actor: "ci", description: "Re-test passed", files: ["dist/release.json"], output: { passed: true, exitCode: 0 } },
+        { id: "p1", order: 4, type: "tool_called", actor: "bot", files: ["dist/release.json"], description: "Run npm publish" },
       ],
       finalState: {},
     });
@@ -242,7 +242,7 @@ describe("P1 Failure-to-Test Engine 3.1 Provenance & Behavioral Generalizability
     });
     expect(synthHeldOut.verification.correctionProvenance).toBe("held-out-validation");
     expect(synthHeldOut.verification.verificationTier).toBe("held-out-validated");
-    expect(synthHeldOut.verification.level3IndependentObservedVerified).toBe(true);
+    expect(synthHeldOut.verification.level3IndependentObservedVerified).toBe(false);
     expect(synthHeldOut.verification.generalization?.passedExpectation).toBe(2);
 
     // 5. Inconclusive when supplied "corrected" fixture still fails assertions

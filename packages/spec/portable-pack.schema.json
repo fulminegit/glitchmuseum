@@ -393,6 +393,10 @@
                               "maxLength": 64,
                               "pattern": "^[a-z][a-z0-9_-]*$"
                             },
+                            "verification": {
+                              "type": "string",
+                              "const": "passed"
+                            },
                             "where": {
                               "type": "object",
                               "properties": {
@@ -479,6 +483,10 @@
                               "type": "string",
                               "maxLength": 64,
                               "pattern": "^[a-z][a-z0-9_-]*$"
+                            },
+                            "verification": {
+                              "type": "string",
+                              "const": "passed"
                             },
                             "where": {
                               "type": "object",
@@ -567,6 +575,10 @@
                               "maxLength": 64,
                               "pattern": "^[a-z][a-z0-9_-]*$"
                             },
+                            "verification": {
+                              "type": "string",
+                              "const": "passed"
+                            },
                             "where": {
                               "type": "object",
                               "properties": {
@@ -627,6 +639,10 @@
                               "type": "string",
                               "maxLength": 64,
                               "pattern": "^[a-z][a-z0-9_-]*$"
+                            },
+                            "verification": {
+                              "type": "string",
+                              "const": "passed"
                             },
                             "where": {
                               "type": "object",
@@ -814,6 +830,10 @@
                               "maxLength": 64,
                               "pattern": "^[a-z][a-z0-9_-]*$"
                             },
+                            "verification": {
+                              "type": "string",
+                              "const": "passed"
+                            },
                             "where": {
                               "type": "object",
                               "properties": {
@@ -906,6 +926,10 @@
                               "type": "string",
                               "maxLength": 64,
                               "pattern": "^[a-z][a-z0-9_-]*$"
+                            },
+                            "verification": {
+                              "type": "string",
+                              "const": "passed"
                             },
                             "where": {
                               "type": "object",

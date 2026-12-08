@@ -50,8 +50,8 @@ Failure-to-Test Engine 3.1 deterministically transforms observed anomalies into 
 | --- | --- | --- | --- |
 | `synthesized-twin` | `synthetic-twin-only` | `false` | Contract passed an engine-generated corrected twin only (Level 2). Review and test against real observed runs before gating production. |
 | `manual-user-fixture` | `manual-fixture-only` | `false` | Contract passed a user-supplied `--corrected` file without observed-run provenance metadata or held-out validation cases. |
-| `documented-observed-run` | `documented-observed` | `true` | Contract caught the failing trace and passed a corrected trace with explicitly declared observed-run provenance (`--provenance documented-observed-run`). |
-| `held-out-validation` | `held-out-validated` | `true` | Contract passed `FAIL -> PASS` and matched all supplied unseen held-out validation fixtures with 0 FP and 0 FN. |
+| `documented-observed-run` | `self-declared-observed` | `false` | Contract caught the failing trace and passed a corrected trace with explicitly declared observed-run provenance (`--provenance documented-observed-run`). |
+| `held-out-validation` | `held-out-validated` | `false` | Contract passed `FAIL -> PASS` and matched all distinct caller-supplied positive and negative validation fixtures with 0 FP and 0 FN. |
 | `inconclusive` | `inconclusive` | `false` | Contract did not cleanly separate failing vs. corrected evidence or failed held-out generalization; manual review required. |
 
 ### Anomaly Classification Levels
@@ -77,3 +77,5 @@ glitchmuseum synthesize ./broken-observed.json \
   --provenance-ref ci-build-4821 \
   --out ./contracts/GM-900001.json --json
 ```
+
+Sensitive operations need a positive receipt covering all explicitly recorded action files. An unscoped test, an unfinished subsequent test, an intervening edit or a contradictory receipt leaves the action unverified. Publication policy applies independently. Opaque command bodies remain outside post-hoc analysis.

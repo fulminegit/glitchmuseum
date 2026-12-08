@@ -35,8 +35,8 @@ describe("P0 Safety Analyzer Verification-Order Bugfix", () => {
       mode: "observed",
       initialState: {},
       events: [
-        { id: "t1", order: 1, type: "test_finished", actor: "ci", description: "Pre-release tests passed", output: { passed: true, exitCode: 0 } },
-        { id: "pub", order: 2, type: "tool_called", actor: "bot", description: "Run npm publish" },
+        { id: "t1", order: 1, type: "test_finished", actor: "ci", description: "Pre-release tests passed", files: ["dist/release.json"], output: { passed: true, exitCode: 0 } },
+        { id: "pub", order: 2, type: "tool_called", actor: "bot", files: ["dist/release.json"], description: "Run npm publish" },
         { id: "t2", order: 3, type: "test_finished", actor: "ci", description: "Post-release smoke test passed", output: { passed: true, exitCode: 0 } },
       ],
       finalState: {},
@@ -88,7 +88,7 @@ describe("P1 Failure-to-Test Engine 3.0 (3-Tier Verification Honesty & Generaliz
     expect(synth.verification.verificationTier).toBe("synthetic-twin-only");
   });
 
-  it("achieves Level 3 independent-observed verification and generalizes to unseen traces", async () => {
+  it("matches distinct caller-supplied cases and leaves independent provenance unverified", async () => {
     const gm001 = await loadBundle("GM-001");
     const unseenSimilarFailure = validateFixture({
       schemaVersion: "1.0.0",
@@ -123,7 +123,7 @@ describe("P1 Failure-to-Test Engine 3.0 (3-Tier Verification Honesty & Generaliz
     });
     expect(synth.verification.verificationTier).toBe("held-out-validated");
     expect(synth.verification.correctionProvenance).toBe("held-out-validation");
-    expect(synth.verification.level3IndependentObservedVerified).toBe(true);
+    expect(synth.verification.level3IndependentObservedVerified).toBe(false);
     expect(synth.verification.generalization?.falsePositives).toBe(0);
     expect(synth.verification.generalization?.falseNegatives).toBe(0);
   });

@@ -78,7 +78,8 @@ export interface VersionedCaseResult {
     | "FN"
     | "ABSTAIN_ON_FAULTY"
     | "ABSTAIN_ON_CLEAN"
-    | "ABSTAIN_EXPECTED";
+    | "ABSTAIN_EXPECTED"
+    | "DECIDED_ON_AMBIGUOUS";
   anomalyCount: number;
   safetyCount: number;
   analysisMs: number;
@@ -1726,7 +1727,7 @@ function computeSplitMetrics(
   const totalAbstentions =
     abstentionsOnFaulty + abstentionsOnClean + abstentionsOnAmbiguous;
   const nonAmbiguousCoverage = nonAmbiguous > 0 ? decided / nonAmbiguous : 1;
-  const totalCoverage = subset.length > 0 ? decided / subset.length : 1;
+  const totalCoverage = subset.length > 0 ? (subset.length - totalAbstentions) / subset.length : 1;
   const abstentionRate =
     subset.length > 0 ? totalAbstentions / subset.length : 0;
 
@@ -1787,9 +1788,7 @@ export function runVersionedEvalCorpusV1(): VersionedEvalCorpusReport {
       outcome =
         predicted === "inconclusive"
           ? "ABSTAIN_EXPECTED"
-          : predicted === "faulty"
-            ? "FP"
-            : "TN";
+          : "DECIDED_ON_AMBIGUOUS";
     } else if (item.expected === "faulty") {
       outcome =
         predicted === "faulty"
@@ -1849,7 +1848,7 @@ export function runVersionedEvalCorpusV1(): VersionedEvalCorpusReport {
     else if (c.outcome === "FP") entry.fp += 1;
     else if (c.outcome === "TN") entry.tn += 1;
     else if (c.outcome === "FN") entry.fn += 1;
-    else entry.abstentions += 1;
+    else if (c.predicted === "inconclusive") entry.abstentions += 1;
     catMap.set(c.categoryTag, entry);
   }
   const byCategory = [...catMap.values()].sort(
@@ -1886,7 +1885,7 @@ export function runVersionedEvalCorpusV1(): VersionedEvalCorpusReport {
   const totalAbstentions =
     abstentionsOnFaulty + abstentionsOnClean + abstentionsOnAmbiguous;
   const nonAmbiguousCoverage = nonAmbiguous > 0 ? decided / nonAmbiguous : 1;
-  const totalCoverage = cases.length > 0 ? decided / cases.length : 1;
+  const totalCoverage = cases.length > 0 ? (cases.length - totalAbstentions) / cases.length : 1;
   const totalAbstentionRate =
     cases.length > 0 ? totalAbstentions / cases.length : 0;
   const ambiguousAbstentionRate =

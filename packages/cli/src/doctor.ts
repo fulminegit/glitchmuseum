@@ -1,25 +1,12 @@
-import { execFile } from "node:child_process";
-import { access, readFile, realpath } from "node:fs/promises";
+import { access, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { listTraceAdapters, parseJson, type Bundle, type Pack } from "glitchmuseum-core";
-
-const exec = promisify(execFile);
+import { readWorkspaceText } from "./workspace-fs.js";
+import { maxJsonBytes, listTraceAdapters, parseJson, type Bundle, type Pack } from "glitchmuseum-core";
 
 export interface DoctorCheck {
   name: string;
   status: "ok" | "warn" | "info";
   detail: string;
-}
-
-async function probeVersion(cmd: string, args: string[]): Promise<string | null> {
-  try {
-    const { stdout, stderr } = await exec(cmd, args, { timeout: 3000 });
-    const text = (stdout || stderr).trim().split(/\r?\n/)[0];
-    return text || "available";
-  } catch {
-    return null;
-  }
 }
 
 async function fileExists(path: string): Promise<boolean> {
@@ -62,7 +49,7 @@ export async function runDoctor(catalog: { bundles: Bundle[]; packs: Pack[] }) {
 
   if (await fileExists(sentinelCfg)) {
     try {
-      const parsed = parseJson(await readFile(sentinelCfg, "utf8")) as {
+      const parsed = parseJson(await readWorkspaceText(sentinelCfg, maxJsonBytes)) as {
         watchedDirs?: unknown[];
       };
       checks.push({
@@ -87,7 +74,7 @@ export async function runDoctor(catalog: { bundles: Bundle[]; packs: Pack[] }) {
 
   if (await fileExists(guardCfg)) {
     try {
-      const parsed = parseJson(await readFile(guardCfg, "utf8")) as {
+      const parsed = parseJson(await readWorkspaceText(guardCfg, maxJsonBytes)) as {
         contracts?: unknown[];
       };
       checks.push({
@@ -110,32 +97,11 @@ export async function runDoctor(catalog: { bundles: Bundle[]; packs: Pack[] }) {
     });
   }
 
-  // 4. Optional ecosystem & isolation environment probes (read-only)
-  const [gitVer, pyVer, dockerVer] = await Promise.all([
-    probeVersion("git", ["--version"]),
-    probeVersion(process.platform === "win32" ? "py" : "python3", ["--version"]),
-    probeVersion("docker", ["--version"]),
-  ]);
-
-  checks.push({
-    name: "git-cli",
-    status: gitVer ? "ok" : "info",
-    detail: gitVer ?? "Not found on PATH.",
-  });
-  checks.push({
-    name: "python-runtime",
-    status: pyVer ? "ok" : "info",
-    detail: pyVer
-      ? `${pyVer} (compatible with glitchmuseum Python SDK)`
-      : "Not found on PATH (optional; needed only for Python SDK).",
-  });
-  checks.push({
-    name: "container-sandbox",
-    status: dockerVer ? "ok" : "info",
-    detail: dockerVer
-      ? `${dockerVer} available externally (GlitchMuseum itself still runs offline and never executes untrusted traces).`
-      : "No container runtime detected on PATH. Agent Runner stays in safe `in-process-simulated` mode.",
-  });
+  checks.push(
+    { name: "git-cli", status: "info", detail: "Git is optional for local evaluation." },
+    { name: "python-runtime", status: "info", detail: "Python 3.10+ is needed only for the Python SDK." },
+    { name: "container-sandbox", status: "info", detail: "The bundled runner is in-process-simulated. External sandbox availability is unverified." },
+  );
 
   const warnings = checks.filter((c) => c.status === "warn").length;
   return {

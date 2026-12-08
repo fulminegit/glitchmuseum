@@ -102,24 +102,24 @@ export function compareGuardBaselines(
   trusted: readonly GuardBaselineEntryRef[],
   proposed: readonly GuardBaselineEntryRef[],
 ): GuardBaselineDiff {
-  const trustedById = new Map<string, GuardBaselineEntryRef>();
-  for (const entry of trusted) {
-    if (trustedById.has(entry.exhibitId)) {
-      throw new Error(
-        `Duplicate contract exhibitId "${entry.exhibitId}" found in trusted baseline.`,
-      );
+  if (!trusted.length) throw new Error("Expected a non-empty trusted baseline.");
+  function indexEntries(entries: readonly GuardBaselineEntryRef[]) {
+    const byId = new Map<string, GuardBaselineEntryRef>();
+    const fingerprints = new Set<string>();
+    for (const entry of entries) {
+      if (!entry || typeof entry.exhibitId !== "string" || !/^GM-[0-9]{3,8}$/.test(entry.exhibitId) ||
+          !Number.isSafeInteger(entry.revision) || entry.revision < 1 ||
+          typeof entry.fingerprint !== "string" || !/^sha256:[a-f0-9]{64}$/.test(entry.fingerprint)) {
+        throw new Error("Invalid GlitchGuard baseline entry.");
+      }
+      if (byId.has(entry.exhibitId) || fingerprints.has(entry.fingerprint)) throw new Error("Duplicate GlitchGuard baseline entry.");
+      byId.set(entry.exhibitId, entry);
+      fingerprints.add(entry.fingerprint);
     }
-    trustedById.set(entry.exhibitId, entry);
+    return byId;
   }
-  const proposedById = new Map<string, GuardBaselineEntryRef>();
-  for (const entry of proposed) {
-    if (proposedById.has(entry.exhibitId)) {
-      throw new Error(
-        `Duplicate contract exhibitId "${entry.exhibitId}" found in proposed baseline.`,
-      );
-    }
-    proposedById.set(entry.exhibitId, entry);
-  }
+  const trustedById = indexEntries(trusted);
+  const proposedById = indexEntries(proposed);
 
   const removed: GuardBaselineEntryRef[] = [];
   const modified: GuardBaselineDiff["modified"] = [];
@@ -130,7 +130,7 @@ export function compareGuardBaselines(
     const prop = proposedById.get(id);
     if (!prop) {
       removed.push(trustedEntry);
-    } else if (prop.fingerprint !== trustedEntry.fingerprint) {
+    } else if (prop.fingerprint !== trustedEntry.fingerprint || prop.revision !== trustedEntry.revision) {
       modified.push({
         exhibitId: id,
         trustedFingerprint: trustedEntry.fingerprint,
@@ -214,6 +214,10 @@ export function evaluateGuardBaseline(
   }
   const rawFixture: Fixture = validateFixture(observedInput);
 
+  if (rawFixture.events.at(-1)?.type === "tool_called" || rawFixture.events.at(-1)?.type === "test_started" ||
+      rawFixture.events.every(e => e.type === "task_received" || e.type === "file_read")) {
+    throw new Error("GlitchGuard needs completed observed evidence.");
+  }
   const lastRun = history[history.length - 1];
   const lastByFingerprint = new Map(
     (lastRun?.contracts ?? []).map((c) => [c.fingerprint, c.status]),

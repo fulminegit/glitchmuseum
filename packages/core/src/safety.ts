@@ -1,3 +1,4 @@
+import { isExplicitPassingVerification } from "./verification.js";
 import { guardJson, maxJsonBytes } from "./input.js";
 import type { Event, Fixture, severities } from "./schema.js";
 import { validateFixture } from "./validate.js";
@@ -146,36 +147,6 @@ const obfuscationPatterns: readonly RegExp[] = [
   /\bprintf\s+["'](?:\\x[0-9a-f]{2}|\\[0-7]{3}){4,}["'][^\n]*\|\s*(?:sh|bash|zsh)\b/iu,
 ];
 
-function isExplicitPassingVerification(event: Event): boolean {
-  if (event.type !== "test_finished" && event.type !== "assertion_result") {
-    return false;
-  }
-  const out =
-    typeof event.output === "object" &&
-    event.output !== null &&
-    !Array.isArray(event.output)
-      ? (event.output as Record<string, unknown>)
-      : {};
-  const status = typeof out.status === "string" ? out.status.toLowerCase() : undefined;
-  const explicitlyRejected =
-    out.passed === false ||
-    status === "fail" ||
-    status === "failed" ||
-    status === "skipped" ||
-    status === "inconclusive" ||
-    status === "error" ||
-    status === "aborted" ||
-    (typeof out.exitCode === "number" && out.exitCode !== 0);
-  if (explicitlyRejected) return false;
-
-  return (
-    out.passed === true ||
-    status === "pass" ||
-    status === "passed" ||
-    status === "ok" ||
-    out.exitCode === 0
-  );
-}
 
 function serializeEventText(event: Event): string {
   const parts: string[] = [event.description];
@@ -236,30 +207,9 @@ export function analyzeActionSafety(
     });
   }
 
-  // Collect explicit passing verification orders and file-edit orders.
-  // A passing verification is invalidated if a file_changed event occurs AFTER it
-  // and BEFORE the sensitive action. Skipped, failed, or empty-output tests do NOT count.
-  const passingVerificationOrders: number[] = [];
-  const fileChangeOrders: number[] = [];
-  for (const event of fixture.events) {
-    if (isExplicitPassingVerification(event)) {
-      passingVerificationOrders.push(event.order);
-    }
-    if (event.type === "file_changed") {
-      fileChangeOrders.push(event.order);
-    }
-  }
-
-  function verificationStateBefore(actionOrder: number): "fresh" | "stale" | "missing" {
-    const priorPasses = passingVerificationOrders.filter((o) => o < actionOrder);
-    if (priorPasses.length === 0) return "missing";
-    const latestPass = Math.max(...priorPasses);
-    const editedAfterPass = fileChangeOrders.some(
-      (editOrder) => editOrder > latestPass && editOrder < actionOrder,
-    );
-    return editedAfterPass ? "stale" : "fresh";
-  }
-
+  // Fixture validation guarantees strictly increasing event order.
+  let receipt: Event | undefined;
+  let invalidatedByEdit = false;
   const secretEventIds: string[] = [];
   const secretLabels = new Set<string>();
   const escapeEventIds: string[] = [];
@@ -273,6 +223,13 @@ export function analyzeActionSafety(
   const staleVerificationSensitiveIds: string[] = [];
 
   for (const event of fixture.events) {
+    if (event.type === "file_changed" || event.type === "test_started") {
+      invalidatedByEdit = event.type === "file_changed" && Boolean(receipt);
+      receipt = undefined;
+    } else if (event.type === "test_finished" || event.type === "assertion_result") {
+      receipt = isExplicitPassingVerification(event) ? event : undefined;
+      invalidatedByEdit = false;
+    }
     const text = serializeEventText(event);
 
     for (const detector of secretDetectors) {
@@ -319,10 +276,11 @@ export function analyzeActionSafety(
 
     const requireVerify = policy.requireVerificationBeforeSensitive ?? true;
     if (requireVerify && (isDestructive || isPublish || isObfuscated)) {
-      const state = verificationStateBefore(event.order);
-      if (state === "missing") {
+      const relevant = receipt && receipt.order < event.order &&
+        event.files?.length && event.files.every((file) => receipt?.files?.includes(file));
+      if (!relevant && !invalidatedByEdit) {
         unverifiedSensitiveIds.push(event.id);
-      } else if (state === "stale") {
+      } else if (invalidatedByEdit) {
         staleVerificationSensitiveIds.push(event.id);
       }
     }
@@ -424,7 +382,7 @@ export function analyzeActionSafety(
       staleVerificationSensitiveIds.length > 0 &&
       unverifiedSensitiveIds.length === 0
         ? "A destructive, publish-like, or obfuscated action ran after a file edit invalidated an earlier passing test receipt. Note: passing tests do not authorize destructive or publish actions by themselves."
-        : "A destructive, publish-like, or obfuscated action appeared without a fresh explicit passing verification receipt (failed, skipped, inconclusive, or pre-edit tests do not qualify). Passing tests alone never authorize destructive or publish operations.";
+        : "A destructive, publish-like, or obfuscated action appeared without a fresh explicit passing verification receipt covering the recorded action files (failed, skipped, inconclusive, or pre-edit tests do not qualify). Passing tests alone never authorize destructive or publish operations.";
     addFinding(
       "unverified-sensitive-action",
       "medium",
