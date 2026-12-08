@@ -1,0 +1,75 @@
+name: Observed agent regression with a report artifact
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-observed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # Replace these two paths with your own: a test that prints the
+      # observed fixture to stdout, and the contract it is checked against.
+      - name: Produce the observed fixture
+        run: node ./test/emit-observed.mjs > observed.json
+      - name: Evaluate the contract
+        id: regression
+        uses: fulminegit/glitchmuseum@1bd8ddf984291ca43604437ef0188881e8e8a9d3 # v0.3.0
+        with:
+          bundle: test/contract.json
+          observed: observed.json
+      # The evaluator report holds contract text, assertion IDs and a runner
+      # path. Share only a fixed verdict and counts computed from its boolean
+      # pass flags, and use that one file for both the summary and the upload.
+      - name: Select the shareable counts
+        id: shareable
+        if: always() && steps.regression.outputs.report != ''
+        env:
+          REPORT: ${{ steps.regression.outputs.report }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/glitchmuseum-shareable.json"
+          if jq -ces '
+            if length != 1 then error("Expected one regression report")
+            else .[0] | .results
+              | if type == "array" and length > 0 and all(.[]; (.passed | type) == "boolean")
+                then length as $total
+                  | (map(select(.passed)) | length) as $passed
+                  | ($total - $passed) as $failed
+                  | {status: (if $failed == 0 then "pass" else "fail" end),
+                     counts: {total: $total, passed: $passed, failed: $failed}}
+                else error("Invalid regression report") end
+            end
+          ' "$REPORT" > "$out" 2>/dev/null; then
+            echo "file=$out" >> "$GITHUB_OUTPUT"
+          else
+            rm -f "$out"
+            echo "::error::The regression report could not be summarised. Nothing was shared."
+            exit 1
+          fi
+      - name: Write the counts to the job summary
+        if: always() && steps.shareable.outputs.file != ''
+        env:
+          SHAREABLE: ${{ steps.shareable.outputs.file }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### GlitchMuseum regression check"
+            echo
+            jq -r '"\(.counts.passed)/\(.counts.total) assertions passed (\(.status))."' "$SHAREABLE"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the shareable counts
+        if: always() && steps.shareable.outputs.file != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: glitchmuseum-report
+          path: ${{ steps.shareable.outputs.file }}
+          retention-days: 3
+          if-no-files-found: error

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import type { Fixture } from "glitchmuseum-core";
 
@@ -6,8 +6,21 @@ export function Replay({ fixture }: { fixture: Fixture }) {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const timeline = useRef<HTMLOListElement>(null);
+  const selected = useRef<HTMLButtonElement>(null);
   const last = fixture.events.length - 1;
   const event = fixture.events[index]!;
+
+  useEffect(() => {
+    const list = timeline.current;
+    const row = selected.current;
+    if (!list || !row) return;
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const bottom = top + list.clientHeight;
+    const bounds = row.getBoundingClientRect();
+    if (bounds.top < top) list.scrollTop += bounds.top - top;
+    else if (bounds.bottom > bottom) list.scrollTop += bounds.bottom - bottom;
+  }, [index, fixture]);
 
   useEffect(() => {
     if (!playing) return;
@@ -74,10 +87,11 @@ export function Replay({ fixture }: { fixture: Fixture }) {
         </label>
       </div>
       <div className="replay-body">
-        <ol className="timeline">
+        <ol className="timeline" ref={timeline}>
           {fixture.events.map((item, position) => (
             <li key={item.id}>
               <button
+                ref={position === index ? selected : null}
                 onClick={() => go(position)}
                 aria-current={position === index ? "step" : undefined}
                 className={item.critical ? "critical-event" : ""}

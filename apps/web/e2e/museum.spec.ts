@@ -224,3 +224,26 @@ test("packs are portable and the layout fits the viewport", async ({
     ),
   ).toBe(true);
 });
+
+test("replay keeps keyboard selection inside an overflowing timeline", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./#/museum/the-infinite-fix");
+  // Make the existing exhibit overflow consistently at both viewport sizes.
+  const timeline = page.locator(".replay .timeline");
+  await timeline.evaluate(list => { list.style.maxHeight = "9rem"; });
+  const slider = page.getByRole("slider", { name: "Event position" });
+  expect(await timeline.evaluate(list => list.scrollHeight > list.clientHeight)).toBe(true);
+
+  for (const key of ["End", "Home"]) {
+    await slider.press(key);
+    await expect(slider).toBeFocused();
+    const rows = timeline.getByRole("button");
+    const expected = key === "End" ? rows.last() : rows.first();
+    await expect(expected).toHaveAttribute("aria-current", "step");
+    await expect.poll(() => timeline.evaluate(list => {
+      const row = list.querySelector('[aria-current="step"]')!.getBoundingClientRect();
+      const top = list.getBoundingClientRect().top + list.clientTop;
+      return row.top >= top - 1 && row.bottom <= top + list.clientHeight + 1;
+    })).toBe(true);
+  }
+});
