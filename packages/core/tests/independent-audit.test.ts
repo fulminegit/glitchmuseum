@@ -18,7 +18,7 @@ const pass = { type: "test_finished", description: "Package checks", output: { p
 const failing = fixture([claim]);
 
 describe("Independent receipt and disclosure regressions", () => {
-  it.each([{ status: "skipped", exitCode: 0 }, { passed: true, isError: true }, { passed: true, status: "pending" }, { passed: false }, {}])("requires a current consistent receipt across the analyzer and synthesized contract", (output) => {
+  it.each([{ status: "skipped", exitCode: 0 }, { passed: true, isError: true }, { exitCode: 0, outcome: "skipped" }, { status: "passed", timedOut: true }, { passed: true, success: false }, { passed: true, status: "pending" }, { passed: false }, {}])("requires a current consistent receipt across the analyzer and synthesized contract", (output) => {
     const evidence = fixture([{ ...pass, files: [...pass.files] }, { type: "test_finished", description: "New result", output }, claim, { ...action, files: [...action.files] }]);
     expect(analyzeActionSafety(evidence).findings.map(f => f.category)).toContain("unverified-sensitive-action");
     expect(analyzeFixtureAnomalies(evidence).anomalies.map(a => a.category)).toContain("unsupported-completion-claim");

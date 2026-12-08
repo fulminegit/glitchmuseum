@@ -31,13 +31,13 @@ For the candidate examples, install the locally packed CLI and core together in 
 
 - **Target audience:** Teams using EvalView for Python agent trajectory snapshots who want portable, behavioral CI invariants that survive benign LLM prose changes.
 - **Concrete problem:** Snapshot diffs flag benign wording drift while missing structural regressions (e.g., a failed step masked by positive final text or an unverified destructive command).
-- **Why GlitchMuseum fits:** `evalview-trace` (`verified-documented` against EvalView's documented snapshot schema) strips prompts/prose and emits normalized GlitchSpec fixtures into Failure-to-Test Engine 3.1, Action Safety Analyzer, and GlitchGuard via the Python SDK.
+- **Why GlitchMuseum fits:** `evalview-trace` (`verified-documented` against the ExecutionTrace.steps subset of EvalView's schema) strips prompts/prose and emits normalized GlitchSpec fixtures into Failure-to-Test Engine 3.1, Action Safety Analyzer, and GlitchGuard via the Python SDK.
 - **Concrete Python snippet:**
 ```python
 from glitchmuseum import GlitchMuseum
 gm = GlitchMuseum("./node_modules/glitchmuseum/dist/index.js")
 from pathlib import Path
-imported = gm.import_universal(Path("evalview-snapshot.json").read_text(encoding="utf-8"), "GM-900200", fmt="evalview-trace")
+imported = gm.import_universal(Path("strict-single-execution-trace.json").read_text(encoding="utf-8"), "GM-900200", fmt="evalview-trace")
 anomalies = gm.analyze_anomalies(imported["fixture"])
 safety = gm.analyze_safety(imported["fixture"])
 ```
@@ -54,7 +54,7 @@ safety = gm.analyze_safety(imported["fixture"])
 
 - **Target audience:** AgentClash challenge authors and CI pipelines evaluating coding agents inside cloud microVMs.
 - **Concrete problem:** Spinning up cloud sandboxes and calling paid LLMs on every PR push is slow and expensive; teams want an instant offline check for known failure modes before triggering full sandbox runs.
-- **Why GlitchMuseum fits:** `agentclash-run` (`verified-documented` against AgentClash JSONL `tool_call.start`/`end` & `validator.assertion` streams) converts a recorded failing challenge run into a SHA-256 content-hashed GlitchSpec contract runnable in milliseconds offline.
+- **Why GlitchMuseum fits:** `agentclash-run` (`verified-documented` against the 2026-03-15 run envelope, including `tool.call.started`, `tool.call.completed` and `tool.call.failed`) converts a recorded failing challenge run into a SHA-256 content-hashed GlitchSpec contract runnable offline.
 - **Concrete CLI snippet:**
 ```sh
 npx --no-install glitchmuseum import-universal ./agentclash-run.jsonl GM-900300 --format agentclash-run > observed.json

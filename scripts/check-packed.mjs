@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
@@ -22,7 +22,13 @@ for (const name of ["glitchmuseum-core", "glitchmuseum-spec", "glitchmuseum", "g
   assert.ok(readFileSync(join(pkg, "NOTICE"), "utf8").length);
   results.push({ name, version, dependencies: manifest.dependencies ?? {} });
 }
-const core = await import(pathToFileURL(local.resolve("glitchmuseum-core")).href);
+const entry = spawnSync(process.execPath, ["--input-type=module", "--eval",
+  'console.log(import.meta.resolve("glitchmuseum-core"))',
+], { cwd: consumer, encoding: "utf8", timeout: 15000 });
+assert.equal(entry.status, 0, entry.stderr);
+const coreUrl = entry.stdout.trim();
+assert.ok(relative(consumer, realpathSync(fileURLToPath(coreUrl))).startsWith("node_modules" + sep));
+const core = await import(coreUrl);
 for (const name of ["bundle", "exhibit", "fixture", "pack", "portable-pack", "registry"]) {
   assert.ok(json(local.resolve("glitchmuseum-spec/" + name + ".schema.json")).$schema);
 }
