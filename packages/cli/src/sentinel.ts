@@ -150,7 +150,7 @@ async function readConfig(configPath: string): Promise<SentinelConfig | null> {
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error("Invalid or unreadable Sentinel configuration.");
+    throw new Error("Invalid or unreadable Sentinel configuration.", { cause: error });
   }
 }
 
@@ -311,6 +311,7 @@ export async function sentinelScan(options: {
 }) {
   const { root, dir, configPath, storePath } = await sentinelPaths();
   const config = await readConfig(configPath);
+  if (config?.enabled === false) throw new Error("Sentinel is disabled in this workspace.");
   const dirsToScan = options.dir ? [options.dir] : config?.watchedDirs ?? [];
   if (!dirsToScan.length) {
     throw new Error(
@@ -455,6 +456,7 @@ export async function sentinelStart(options: {
 }) {
   const { root, dir, configPath, storePath } = await sentinelPaths();
   const config = await readConfig(configPath);
+  if (config?.enabled === false) throw new Error("Sentinel is disabled in this workspace.");
   const dirsToWatch = options.dir ? [options.dir] : config?.watchedDirs ?? [];
   if (!dirsToWatch.length) {
     throw new Error(

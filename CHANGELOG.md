@@ -1,5 +1,13 @@
 # Changelog
 
+## Local integration candidate for v0.4.0 (unreleased)
+
+- Verification now requires an explicit passing receipt. A failed, skipped or stale test cannot satisfy a newly generated verification contract.
+- Internal held-out checks and declared hashes carry separate labels. Evidence summaries retain bounded public fields.
+- Sentinel and GlitchGuard tighten file, lock, input and report handling. The CI example requires a protected workflow and evidence from a trusted recorder.
+- Sentinel comparisons clear stale verdicts. Keyboard users can select snippets when clipboard access fails. VS Code validates the active editor contents, including unsaved edits.
+- The independent eight-case synthetic benchmark and the historical corpus can be replayed with `node scripts/audit-benchmark.mjs`.
+
 ## v0.4.0-rc.4 (Unreleased)
 
 - **Sentinel Lockfile & Complete Purge Fixes:** Upgraded `.glitchmuseum/sentinel.lock` with `{ pid, nonce, startedAt }` and `isPidAlive(pid)` checks so active live processes' locks are never broken even on slow scans, while dead-PID locks recover cleanly. Fixed `sentinel purge --confirm` to remove `sentinel.store.json`, ALL `.corrupt.*` recovery backups, and leftover `.tmp.*` files under lock.

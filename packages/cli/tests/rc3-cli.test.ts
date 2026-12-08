@@ -113,7 +113,8 @@ describe("RC.3 CLI Sentinel Hardening (Ancestor Symlinks, Corrupt Recovery, Conc
 });
 
 describe("RC.3 CLI GlitchGuard Baseline Protection, Synthesize Provenance & 100-Case Corpus", () => {
-  it("fails with exit code 2 on corrupted guard.json and blocks weakened PR baselines via verify-baseline", () => {
+  // This integration case launches eight separate Node CLI processes.
+  it("fails with exit code 2 on corrupted guard.json and blocks weakened PR baselines via verify-baseline", { timeout: 12_000 }, () => {
     const work = join(root, "guard-baseline");
     mkdirSync(work, { recursive: true });
     expect(runCli(work, "guard", "init", "--json").status).toBe(0);

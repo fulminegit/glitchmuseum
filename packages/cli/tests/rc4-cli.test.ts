@@ -30,6 +30,20 @@ afterAll(() => {
 });
 
 describe("RC.4 Sentinel Purge Completeness & Active-PID Lock Safety", () => {
+  it("honors a disabled Sentinel configuration for scans and watches", () => {
+    const work = join(root, "disabled");
+    mkdirSync(join(work, "traces"), { recursive: true });
+    expect(runCli(work, "sentinel", "init", "--dir", "traces", "--json").status).toBe(0);
+    const file = join(work, ".glitchmuseum", "sentinel.config.json");
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...config, enabled: false }));
+    for (const cmd of ["scan", "start"]) {
+      const result = runCli(work, "sentinel", cmd, "--dir", "traces", "--json");
+      expect(result.status).toBe(2);
+      expect(result.stderr).toMatch(/disabled/i);
+    }
+  });
+
   it("skips a multiply linked synthetic file and leaves both directory entries intact", () => {
     const work = join(root, "hard-links");
     const traces = join(work, "traces");

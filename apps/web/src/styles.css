@@ -2660,6 +2660,12 @@ details summary {
   }
 }
 
+@media (max-width: 360px) {
+  .header-actions { gap: 0.2rem; }
+  .header-link svg:last-child { display: none; }
+  .header-layout { column-gap: 0.25rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -254,3 +254,7 @@ During a GitHub Actions and Webhooks incident, the push event did not promptly s
   - **50/50 Playwright Chrome tests PASS** (48 standard subpath desktop + mobile tests including new automated First-Use Scenarios A–F + **2 local root-domain `domain.spec.ts` tests**).
   - Visual BEFORE vs. AFTER audit inspected across 16 desktop/mobile Dark & Light screenshots plus `320px` overflow audit across 7 routes (`scrollWidth === 320`, 0 JS console/page errors); web CSS `48.40 kB` raw / `9.85 kB` gzip, initial `index-*.js` `474.18 kB` raw / `139.12 kB` gzip (`+2.39 kB` gzip vs RC.4 baseline, zero external UI dependencies added).
   - Preservation verified: `0` lines changed vs `3c3fada` in `exhibits/GM-001..GM-009`, `packages/spec/*.schema.json`, and `apps/web/src/components/Replay.tsx`. Local candidate only; nothing pushed or published.
+
+## Independent integration audit — local candidate
+
+Integrated public main at `7b2a99d` into a separate branch. The frozen independent suite precedes the core corrections (`684cfb9`). The 116-case RC4 benchmark reproduced 53 TP, 45 TN, 6 FN, 0 FP and 12 abstentions. The additional eight synthetic cases produced one detection and seven abstentions. Implemented defensive fixes in `f5f8d6d` and browser, packaging and CI checks in `b8b73f2`. A 320 px screenshot exposed header overlap despite a passing page-width check. The new browser assertion compares the actual control and wordmark bounds.

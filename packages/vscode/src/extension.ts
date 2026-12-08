@@ -155,16 +155,16 @@ export function activate(context: vscode.ExtensionContext) {
       "glitchmuseum.validate",
       handle(async () => {
         const current = vscode.window.activeTextEditor?.document;
-        const selection = await selectLocal(
-          "Choose a GlitchSpec contract",
-          current?.languageId === "json" ? current.uri : undefined,
-        );
+        const active = current?.languageId === "json" &&
+          (current.uri.scheme === "file" || current.isUntitled) ? current : undefined;
+        const selection = active?.uri ?? await selectLocal("Choose a GlitchSpec contract");
         if (!selection) return;
         let exhibit;
         try {
-          ({ exhibit } = validateBundle(
-            parseJson(await boundedText(selection)),
-          ));
+          if (active && active.offsetAt(active.lineAt(active.lineCount - 1).range.end) > maxJsonBytes)
+            throw new Error("Document exceeds the size limit.");
+          const text = active ? active.getText() : await boundedText(selection);
+          ({ exhibit } = validateBundle(parseJson(text)));
         } catch (error) {
           if (current?.uri.toString() === selection.toString()) {
             diagnostics.set(selection, [

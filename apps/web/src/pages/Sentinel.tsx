@@ -330,10 +330,10 @@ export default function Sentinel() {
 
       <ol className="workflow-stepper" aria-label="Regression workflow progress">
         {[
-          { num: 1, label: "1. Ingest traces" },
-          { num: 2, label: "2. Triage & safety" },
-          { num: 3, label: "3. Synthesize & trust" },
-          { num: 4, label: "4. Verify & export CI" },
+          { num: 1, label: "Ingest traces" },
+          { num: 2, label: "Triage & safety" },
+          { num: 3, label: "Synthesize & trust" },
+          { num: 4, label: "Verify & export CI" },
         ].map((step) => {
           const state =
             currentStep > step.num

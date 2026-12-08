@@ -142,6 +142,7 @@ export default function Compare() {
 
   async function load(file: File, side: Side) {
     setPending(true);
+    setHandoffNote("");
     setError("");
     setIndex(0);
     const store = side === "before" ? setBefore : setAfter;
@@ -159,6 +160,7 @@ export default function Compare() {
 
   async function loadContract(file: File) {
     setPending(true);
+    setHandoffNote("");
     setError("");
     setContract(undefined);
     try {

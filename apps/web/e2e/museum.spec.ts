@@ -230,9 +230,10 @@ test("replay keeps keyboard selection inside an overflowing timeline", async ({ 
   await page.goto("./#/museum/the-infinite-fix");
   // Make the existing exhibit overflow consistently at both viewport sizes.
   const timeline = page.locator(".replay .timeline");
+  await timeline.scrollIntoViewIfNeeded();
   await timeline.evaluate(list => { list.style.maxHeight = "9rem"; });
   const slider = page.getByRole("slider", { name: "Event position" });
-  expect(await timeline.evaluate(list => list.scrollHeight > list.clientHeight)).toBe(true);
+  await expect.poll(() => timeline.evaluate(list => list.scrollHeight > list.clientHeight)).toBe(true);
 
   for (const key of ["End", "Home"]) {
     await slider.press(key);
