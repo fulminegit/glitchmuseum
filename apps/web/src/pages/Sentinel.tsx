@@ -14,13 +14,16 @@ import {
   analyzeFixtureAnomalies,
   buildSafeSentinelReport,
   clusterSentinelAnomalies,
+  compareEvidenceDetailed,
   createSentinelSessionRecord,
+  evaluateGuardBaseline,
   importUniversalTrace,
   mergeSentinelSessions,
   parseJson,
   synthesizeRegressionContract,
   validateFixture,
   type Fixture,
+  type GuardCheckResult,
   type SentinelAnalysis,
   type SentinelSessionRecord,
   type SynthesisResult,
@@ -44,6 +47,12 @@ export default function Sentinel() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedId, setSelectedId] = useState<string>();
   const [synthesis, setSynthesis] = useState<SynthesisResult>();
+  const [compareTargetId, setCompareTargetId] = useState<string>("");
+  const [inlineCheck, setInlineCheck] = useState<{
+    targetLabel: string;
+    diff: ReturnType<typeof compareEvidenceDetailed>;
+    guard: GuardCheckResult;
+  }>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -206,6 +215,40 @@ export default function Sentinel() {
       exhibitId: item.fixture.exhibitId,
     });
     setSynthesis(res);
+    setInlineCheck(undefined);
+    const alt = sessions.find((s) => s.record.id !== item.record.id);
+    setCompareTargetId(alt?.record.id ?? "");
+  }
+
+  function runInlineRegressionCheck(
+    base: LoadedSession,
+    synth: SynthesisResult,
+    targetSessionId: string,
+  ) {
+    const target = sessions.find((s) => s.record.id === targetSessionId);
+    if (!target) return;
+    const alignedAfter = validateFixture({
+      ...target.fixture,
+      exhibitId: synth.exhibitId,
+      mode: "observed",
+    });
+    const alignedBefore = validateFixture({
+      ...base.fixture,
+      exhibitId: synth.exhibitId,
+      mode: "observed",
+    });
+    const diff = compareEvidenceDetailed(alignedBefore, alignedAfter, {
+      contract: synth.bundle,
+    });
+    const initialGuard = evaluateGuardBaseline([synth.bundle], alignedBefore, []);
+    const guard = evaluateGuardBaseline([synth.bundle], alignedAfter, [
+      initialGuard.run,
+    ]);
+    setInlineCheck({
+      targetLabel: target.record.sourceLabel,
+      diff,
+      guard,
+    });
   }
 
   return (
@@ -214,14 +257,14 @@ export default function Sentinel() {
         <div>
           <p className="eyebrow">
             <span className="pixel" aria-hidden="true" />
-            Local-first reliability monitor · Opt-in
+            Regression Workspace · Opt-in Local-First Monitor
           </p>
           <h1>GlitchMuseum Sentinel</h1>
           <p className="page-intro">
-            Ingest AI agent traces, deduplicate by SHA-256 fingerprint, detect
-            deterministic anomalies and post-hoc safety risks, and synthesize
-            verified FAIL → PASS regression contracts—entirely offline in this
-            browser tab.
+            End-to-end offline workflow: import agent traces, triage anomalies
+            and post-hoc safety risks, synthesize mutation-tested GlitchSpec
+            contracts, verify a candidate fix inline with Agent Diff and
+            GlitchGuard, and export for CI—without re-uploading.
           </p>
         </div>
       </div>
@@ -410,6 +453,7 @@ export default function Sentinel() {
                     onClick={() => {
                       setSelectedId(record.id);
                       setSynthesis(undefined);
+                      setInlineCheck(undefined);
                     }}
                   >
                     <div className="sentinel-list-head">
@@ -509,6 +553,29 @@ export default function Sentinel() {
                   </p>
                 )}
 
+                {selected.analysis.diagnosticGuidance.length > 0 && (
+                  <>
+                    <h3>
+                      Diagnostic Guidance (
+                      {selected.analysis.diagnosticGuidance.length})
+                    </h3>
+                    <ul className="finding-list">
+                      {selected.analysis.diagnosticGuidance.map((item, idx) => (
+                        <li key={`${item.kind}-${idx}`}>
+                          <div className="finding-head">
+                            <strong>{item.kind}</strong>
+                            <span className="pill">advisory</span>
+                          </div>
+                          <p>{item.message}</p>
+                          <small>
+                            Recommended evidence: {item.recommendedEvidence}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+
                 {synthesis && (
                   <section
                     className="detail-section synthesis-panel"
@@ -520,7 +587,10 @@ export default function Sentinel() {
                         {synthesis.verification.verificationTier}
                       </span>{" "}
                       <span className="pill">
-                        provenance: {synthesis.verification.correctionProvenance}
+                        origin: {synthesis.verification.evidenceOrigin}
+                      </span>{" "}
+                      <span className="pill">
+                        quality: {synthesis.contractQuality.status}
                       </span>
                     </h3>
                     <p className="muted-note">
@@ -540,8 +610,35 @@ export default function Sentinel() {
                         {synthesis.verification.proofValid
                           ? "VERIFIED (FAIL → PASS)"
                           : "NEEDS REVIEW"}
-                      </strong>
+                      </strong>{" "}
+                      · Equivalence:{" "}
+                      <strong>
+                        {synthesis.contractQuality.equivalenceChecks.passed}/
+                        {synthesis.contractQuality.equivalenceChecks.total}
+                      </strong>{" "}
+                      · Mutants killed:{" "}
+                      <strong>
+                        {synthesis.contractQuality.mutationTesting.killed}/
+                        {synthesis.contractQuality.mutationTesting.tested}
+                      </strong>{" "}
+                      · Authenticity:{" "}
+                      <code>{synthesis.verification.authenticityStatus}</code>
                     </p>
+                    {(synthesis.contractQuality.overlySpecificWarnings.length >
+                      0 ||
+                      synthesis.contractQuality.weakContractWarnings.length >
+                        0) && (
+                      <ul className="finding-list">
+                        {[
+                          ...synthesis.contractQuality.overlySpecificWarnings,
+                          ...synthesis.contractQuality.weakContractWarnings,
+                        ].map((warning, idx) => (
+                          <li key={`warn-${idx}`}>
+                            <p>{warning}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     <ul className="finding-list">
                       {synthesis.rules.map((rule) => (
                         <li key={rule.id}>
@@ -553,6 +650,71 @@ export default function Sentinel() {
                         </li>
                       ))}
                     </ul>
+                    {sessions.length > 1 && (
+                      <div
+                        className="detail-section"
+                        aria-label="Inline regression verification"
+                      >
+                        <h4>Verify Another Session Against This Contract</h4>
+                        <div className="actions">
+                          <label>
+                            Candidate run
+                            <select
+                              value={compareTargetId}
+                              onChange={(e) =>
+                                setCompareTargetId(e.target.value)
+                              }
+                            >
+                              {sessions
+                                .filter((s) => s.record.id !== selected.record.id)
+                                .map((s) => (
+                                  <option key={s.record.id} value={s.record.id}>
+                                    {s.record.sourceLabel} ({s.record.status})
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <button
+                            type="button"
+                            className="button subtle"
+                            disabled={!compareTargetId}
+                            onClick={() =>
+                              runInlineRegressionCheck(
+                                selected,
+                                synthesis,
+                                compareTargetId,
+                              )
+                            }
+                          >
+                            Compare &amp; run GlitchGuard
+                          </button>
+                        </div>
+                        {inlineCheck && (
+                          <p role="status">
+                            Candidate <strong>{inlineCheck.targetLabel}</strong>
+                            : Diff{" "}
+                            <strong>
+                              {inlineCheck.diff.direction.toUpperCase()}
+                            </strong>{" "}
+                            · GlitchGuard{" "}
+                            <strong
+                              className={
+                                inlineCheck.guard.run.status === "pass"
+                                  ? "pass"
+                                  : "fail"
+                              }
+                            >
+                              {inlineCheck.guard.run.status.toUpperCase()}
+                            </strong>{" "}
+                            (transition:{" "}
+                            <code>
+                              {inlineCheck.guard.run.contracts[0]?.transition}
+                            </code>
+                            )
+                          </p>
+                        )}
+                      </div>
+                    )}
                     <div className="actions">
                       <button
                         type="button"
@@ -566,6 +728,19 @@ export default function Sentinel() {
                       >
                         <Download size={16} aria-hidden="true" /> Download
                         synthesized bundle
+                      </button>
+                      <button
+                        type="button"
+                        className="button subtle"
+                        onClick={() =>
+                          downloadJson(
+                            `${synthesis.exhibitId}-evidence-manifest.json`,
+                            synthesis.evidenceManifest,
+                          )
+                        }
+                      >
+                        <Download size={16} aria-hidden="true" /> Download
+                        evidence manifest
                       </button>
                     </div>
                     <details>

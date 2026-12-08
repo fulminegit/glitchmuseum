@@ -121,7 +121,7 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
               <Sparkles size={14} aria-hidden="true" />
               Failure-to-Test Engine 3.1 ·{" "}
               {computed.synthesis.verification.verificationTier} ·{" "}
-              {computed.synthesis.verification.correctionProvenance}
+              quality: {computed.synthesis.contractQuality.status}
             </p>
             <h3>
               <CircleX className="fail" size={18} aria-hidden="true" />{" "}

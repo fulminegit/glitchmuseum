@@ -26,6 +26,24 @@ test("Sentinel dashboard ingests sessions, synthesizes FAIL -> PASS contracts, a
     page.getByRole("region", { name: "Synthesized regression contract" }),
   ).toContainText("VERIFIED (FAIL → PASS)");
 
+  // Inline Regression Workspace: compare clean session & run GlitchGuard without leaving page
+  const inlineSection = page.getByLabel("Inline regression verification");
+  await inlineSection.locator("select").selectOption({ index: 3 });
+  await inlineSection
+    .getByRole("button", { name: /Compare & run GlitchGuard/ })
+    .click();
+  await expect(inlineSection.getByRole("status")).toContainText("PASS");
+
+  const manifestDownload = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: /Download evidence manifest/ })
+    .click();
+  const manifest = JSON.parse(
+    await readFile(await (await manifestDownload).path(), "utf8"),
+  );
+  expect(manifest.format).toBe("glitchmuseum-evidence-manifest-v1");
+  expect(manifest.authenticityStatus).toBe("unverified-self-declared");
+
   if (process.env.GM_V040_SHOTS === "1") {
     await mkdir("docs/assets", { recursive: true });
     await page.screenshot({
@@ -136,14 +154,17 @@ test("Agent Diff 2.0, MCP Chaos Lab 2.0, and Compatibility Matrix work end-to-en
   await page.getByRole("tab", { name: /4\. Fix & GlitchGuard/ }).click();
   await expect(page.getByRole("tabpanel")).toContainText("glitchmuseum guard");
 
-  // Benchmark Lab 100-case Versioned Corpus & 26-case Scalability Suite
+  // Benchmark Lab 116-case Versioned Corpus & 26-case Scalability Suite
   await page.goto("./#/lab/benchmark");
   await page
-    .getByRole("button", { name: /Run 100-case corpus \(v1\.0\.0\)/ })
+    .getByRole("button", { name: /Run 116-case corpus \(v1\.1\.0\)/ })
     .click();
   await expect(
-    page.getByRole("region", { name: "Versioned 100-case evaluation corpus" }),
-  ).toContainText("0.959");
+    page.getByRole("region", { name: "Versioned evaluation corpus" }),
+  ).toContainText("0.946");
+  await expect(
+    page.getByRole("region", { name: "Versioned evaluation corpus" }),
+  ).toContainText("90%");
   await page
     .getByRole("button", { name: /Run 26-case scalability suite/ })
     .click();

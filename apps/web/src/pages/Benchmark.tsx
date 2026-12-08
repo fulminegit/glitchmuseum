@@ -20,8 +20,8 @@ export default function Benchmark() {
       <h1>Benchmark Lab</h1>
       <p className="page-intro">
         Verify deterministic detection across all catalog pairs and evaluate the
-        offline anomaly engine against our versioned 100-case internal corpus
-        (6 frozen splits, explicitly author-constructed—not third-party
+        offline anomaly engine against our versioned 116-case internal corpus
+        (7 frozen splits, explicitly author-constructed—not third-party
         validation) and the 26-case scalability suite.
       </p>
       <p>
@@ -39,7 +39,7 @@ export default function Benchmark() {
           className="button subtle"
           onClick={() => setCorpus(runVersionedEvalCorpusV1())}
         >
-          Run 100-case corpus (v1.0.0)
+          Run 116-case corpus (v1.1.0)
         </button>
         <button
           className="button subtle"
@@ -101,7 +101,7 @@ export default function Benchmark() {
       {corpus && (
         <section
           className="detail-section"
-          aria-label="Versioned 100-case evaluation corpus"
+          aria-label="Versioned evaluation corpus"
         >
           <h2>
             Versioned Internal Evaluation Corpus v{corpus.corpusVersion} (
@@ -110,14 +110,22 @@ export default function Benchmark() {
           <p className="muted-note">{corpus.authorshipNotice}</p>
           <div className="kpi-grid">
             <div className="kpi-card">
-              <span>Precision</span>
+              <span>Precision (95% CI)</span>
               <strong className="pass">
                 {corpus.overall.precision.toFixed(3)}
               </strong>
+              <small>
+                [{corpus.overall.precisionCI95.lower.toFixed(2)},{" "}
+                {corpus.overall.precisionCI95.upper.toFixed(2)}]
+              </small>
             </div>
             <div className="kpi-card">
-              <span>Strict Recall</span>
+              <span>Strict Recall (95% CI)</span>
               <strong>{corpus.overall.recall.toFixed(3)}</strong>
+              <small>
+                [{corpus.overall.recallCI95.lower.toFixed(2)},{" "}
+                {corpus.overall.recallCI95.upper.toFixed(2)}]
+              </small>
             </div>
             <div className="kpi-card">
               <span>Specificity / F1</span>
@@ -127,17 +135,22 @@ export default function Benchmark() {
               </strong>
             </div>
             <div className="kpi-card">
-              <span>FP / FN / Amb. Abstain</span>
+              <span>Total Cov. / Abstain</span>
               <strong>
-                {corpus.overall.fp} / {corpus.overall.fn} /{" "}
-                {Math.round(corpus.overall.ambiguousAbstentionRate * 100)}%
+                {Math.round(corpus.overall.totalCoverage * 100)}% /{" "}
+                {Math.round(corpus.overall.totalAbstentionRate * 100)}%
               </strong>
+              <small>
+                Non-ambiguous cov.:{" "}
+                {Math.round(corpus.overall.nonAmbiguousCoverage * 100)}% · FP:{" "}
+                {corpus.overall.fp} · FN: {corpus.overall.fn}
+              </small>
             </div>
           </div>
 
           <div className="table-scroll">
             <table className="workbench-table">
-              <caption>Results across 6 frozen evaluation splits</caption>
+              <caption>Results across {corpus.bySplit.length} frozen evaluation splits</caption>
               <thead>
                 <tr>
                   <th scope="col">Split</th>
