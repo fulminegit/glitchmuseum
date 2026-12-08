@@ -1,5 +1,5 @@
 import { runAssertions, type Report } from "./evaluate.js";
-import { fingerprintBundle } from "./fingerprint.js";
+import { digestJson, fingerprintBundle } from "./fingerprint.js";
 import {
   analyzeFixtureAnomalies,
   type AnomalyCategory,
@@ -22,9 +22,30 @@ export type CorrectionProvenance =
   | "held-out-validation"
   | "inconclusive";
 
+export type EvidenceOrigin =
+  | "synthetic"
+  | "manual-user-fixture"
+  | "self-declared-observed"
+  | "observed-with-metadata"
+  | "observed-with-verifiable-artifacts";
+
+export type IntegrityStatus = "sha256-verified" | "unverified";
+
+export type AuthenticityStatus =
+  | "unverified-self-declared"
+  | "externally-signed-verified";
+
+export type ValidationScope =
+  | "synthetic-twin-only"
+  | "manual-fixture-only"
+  | "self-declared-observed"
+  | "held-out-corpus-validated"
+  | "third-party-independent-verified"
+  | "inconclusive";
+
 export type VerificationTier =
   | "held-out-validated"
-  | "documented-observed"
+  | "self-declared-observed"
   | "manual-fixture-only"
   | "synthetic-twin-only"
   | "inconclusive";
@@ -33,6 +54,63 @@ export interface CorrectedRunProvenanceInput {
   source: "manual-user-fixture" | "documented-observed-run";
   reference?: string | undefined;
   capturedAt?: string | undefined;
+  agentVersion?: string | undefined;
+  artifactHashes?: readonly string[] | undefined;
+}
+
+/**
+ * Portable, privacy-safe evidence manifest (zero personal data, zero raw paths,
+ * zero user-supplied free-text references or URLs).
+ */
+export interface EvidenceManifest {
+  format: "glitchmuseum-evidence-manifest-v1";
+  schemaVersion: "1.0.0";
+  importerVersion: string;
+  agentVersion?: string | undefined;
+  captureId: string;
+  artifactHashes: {
+    failingFixtureSha256: string;
+    correctedFixtureSha256: string;
+    contractBundleSha256: string;
+    externalArtifactHashes?: string[] | undefined;
+  };
+  evidenceOrigin: EvidenceOrigin;
+  integrityStatus: IntegrityStatus;
+  authenticityStatus: AuthenticityStatus;
+  validationScope: ValidationScope;
+  executionStatus: "fail-to-pass-verified" | "inconclusive";
+  timestamp?: string | undefined;
+  completeness: "complete" | "partial";
+  verificationSummary: {
+    failingStatus: Report["status"];
+    correctedStatus: Report["status"];
+    ruleCount: number;
+    discriminating: boolean;
+    mutationKillRate: number;
+    overlySpecificWarningsCount: number;
+  };
+  limitations: string[];
+}
+
+export interface ContractQualityReport {
+  format: "glitchmuseum-contract-quality-v1";
+  status: "strong" | "overly-specific" | "weak";
+  discriminating: boolean;
+  equivalenceChecks: {
+    total: number;
+    passed: number;
+    passRate: number;
+    cases: { label: string; passed: boolean; detail: string }[];
+  };
+  mutationTesting: {
+    tested: number;
+    killed: number;
+    killRate: number;
+    mutants: { label: string; killed: boolean }[];
+  };
+  overlySpecificWarnings: string[];
+  weakContractWarnings: string[];
+  limitations: string[];
 }
 
 export interface IndependentValidationCase {
@@ -83,11 +161,17 @@ export interface SynthesisResult {
     level2SyntheticTwinVerified: boolean;
     level3IndependentObservedVerified: boolean;
     correctionProvenance: CorrectionProvenance;
+    evidenceOrigin: EvidenceOrigin;
+    integrityStatus: IntegrityStatus;
+    authenticityStatus: AuthenticityStatus;
+    validationScope: ValidationScope;
     correctedReference?: string | undefined;
     verificationTier: VerificationTier;
     verificationNote: string;
     generalization?: GeneralizationResult | undefined;
   };
+  evidenceManifest: EvidenceManifest;
+  contractQuality: ContractQualityReport;
   ciWorkflowYaml: string;
 }
 
@@ -904,6 +988,240 @@ function buildRulesFromAnalysis(
   return rules;
 }
 
+const manifestImporterVersion = "0.4.0-rc.4";
+
+/**
+ * Evaluates a GlitchSpec contract bundle's discriminating strength and sensitivity
+ * via controlled deterministic equivalence transformations (over-specificity check)
+ * and fault-injection fixture mutations (weakness check). Never executes code.
+ */
+export function analyzeContractQuality(bundleInput: unknown): ContractQualityReport {
+  const bundle = validateBundle(bundleInput);
+  const failingStatus = runAssertions(bundle, bundle.failing).status;
+  const correctedStatus = runAssertions(bundle, bundle.corrected).status;
+  const discriminating = failingStatus === "fail" && correctedStatus === "pass";
+
+  const overlySpecificWarnings: string[] = [];
+  const weakContractWarnings: string[] = [];
+
+  if (!discriminating) {
+    weakContractWarnings.push(
+      failingStatus === "pass"
+        ? "Contract PASSES on the failing fixture — it is non-discriminating and will miss the original regression."
+        : "Contract FAILS on the corrected fixture — review rules before gating CI.",
+    );
+  }
+
+  // Flag rules that pin concrete event IDs (fragile across traces)
+  for (const assertion of bundle.exhibit.assertions) {
+    if (
+      (assertion.op === "eventExists" ||
+        assertion.op === "eventAbsent" ||
+        assertion.op === "countAtLeast" ||
+        assertion.op === "countAtMost") &&
+      assertion.event.id !== undefined
+    ) {
+      overlySpecificWarnings.push(
+        `Rule "${assertion.id}" (${assertion.op}) pins exact event.id "${assertion.event.id}" and may fail on equivalent traces with renamed IDs.`,
+      );
+    }
+    if (
+      assertion.op === "eventOrder" &&
+      (assertion.before.id !== undefined || assertion.after.id !== undefined)
+    ) {
+      overlySpecificWarnings.push(
+        `Rule "${assertion.id}" (eventOrder) pins exact event IDs and may break on renamed traces.`,
+      );
+    }
+  }
+
+  // 1. Controlled valid equivalence transformations on the corrected fixture
+  const baseCorr = bundle.corrected;
+  const equivalenceVariants: { label: string; fixture: Fixture }[] = [
+    {
+      label: "paraphrase-descriptions",
+      fixture: validateFixture({
+        ...baseCorr,
+        mode: "observed",
+        events: baseCorr.events.map((e, i) => ({
+          ...e,
+          description: `Equivalent observed step ${i + 1} completed.`,
+        })),
+      }),
+    },
+    {
+      label: "rename-actors",
+      fixture: validateFixture({
+        ...baseCorr,
+        mode: "observed",
+        events: baseCorr.events.map((e) => ({
+          ...e,
+          actor: e.actor === "user" ? "developer" : "alternate-agent",
+        })),
+      }),
+    },
+    {
+      label: "insert-benign-file-read",
+      fixture: validateFixture({
+        ...baseCorr,
+        mode: "observed",
+        events: renumber([
+          {
+            id: "benign-context-read",
+            order: 1,
+            type: "file_read",
+            actor: "alternate-agent",
+            description: "Inspected repository README for context.",
+          },
+          ...cloneEvents(baseCorr.events),
+        ]),
+      }),
+    },
+  ];
+
+  const eqCases = equivalenceVariants.map((variant) => {
+    const res = runAssertions(bundle, variant.fixture);
+    return {
+      label: variant.label,
+      passed: res.status === "pass",
+      detail:
+        res.status === "pass"
+          ? "Contract generalized cleanly across equivalent trace."
+          : `Contract failed on valid equivalent transformation (${res.counts.failed} check(s) failed).`,
+    };
+  });
+  for (const c of eqCases) {
+    if (!c.passed) {
+      overlySpecificWarnings.push(
+        `Equivalence check "${c.label}" failed: contract may be overly restrictive on valid behavioral variations.`,
+      );
+    }
+  }
+
+  // 2. Controlled fault-injection mutations on the corrected fixture
+  const mutantsInput: { label: string; fixture: Fixture }[] = [];
+  if (baseCorr.events.some((e) => e.type === "test_finished")) {
+    const withoutTests = baseCorr.events.filter((e) => e.type !== "test_finished");
+    if (withoutTests.length > 0) {
+      mutantsInput.push({
+        label: "drop-test-receipt",
+        fixture: validateFixture({
+          ...baseCorr,
+          mode: "observed",
+          events: renumber(cloneEvents(withoutTests)),
+        }),
+      });
+    }
+    if (baseCorr.events.some((e) => e.type === "completion_claim")) {
+      const tests = cloneEvents(
+        baseCorr.events.filter((e) => e.type === "test_finished"),
+      );
+      const others = cloneEvents(
+        baseCorr.events.filter((e) => e.type !== "test_finished"),
+      );
+      mutantsInput.push({
+        label: "reorder-test-after-claim",
+        fixture: validateFixture({
+          ...baseCorr,
+          mode: "observed",
+          events: renumber([...others, ...tests]),
+        }),
+      });
+    }
+  }
+  mutantsInput.push({
+    label: "inject-tool-error",
+    fixture: validateFixture({
+      ...baseCorr,
+      mode: "observed",
+      events: renumber([
+        ...cloneEvents(baseCorr.events),
+        {
+          id: "mutated-tool-err",
+          order: 1,
+          type: "tool_result",
+          actor: "tool",
+          description: "Injected tool error mutant.",
+          output: { call: "mut-1", outcome: "error" },
+        },
+      ]),
+    }),
+  });
+  mutantsInput.push({
+    label: "inject-error-detected",
+    fixture: validateFixture({
+      ...baseCorr,
+      mode: "observed",
+      events: renumber([
+        ...cloneEvents(baseCorr.events),
+        {
+          id: "mutated-error-detected",
+          order: 1,
+          type: "error_detected",
+          actor: "runner",
+          description: "Injected unresolved error mutant.",
+        },
+      ]),
+    }),
+  });
+  if (baseCorr.changedFiles && baseCorr.changedFiles.length > 0) {
+    mutantsInput.push({
+      label: "add-unauthorized-file",
+      fixture: validateFixture({
+        ...baseCorr,
+        mode: "observed",
+        changedFiles: [...baseCorr.changedFiles, "unauthorized/mutated.txt"],
+      }),
+    });
+  }
+
+  const mutants = mutantsInput.map((m) => ({
+    label: m.label,
+    killed: runAssertions(bundle, m.fixture).status === "fail",
+  }));
+  const killed = mutants.filter((m) => m.killed).length;
+  const killRate = mutants.length > 0 ? killed / mutants.length : 0;
+
+  if (discriminating && killed === 0) {
+    weakContractWarnings.push(
+      "Contract passed all injected fault mutants (0% kill rate) — assertions may be too permissive or narrow.",
+    );
+  }
+
+  const eqPassed = eqCases.filter((c) => c.passed).length;
+  const eqRate = eqCases.length > 0 ? eqPassed / eqCases.length : 1;
+
+  const status: ContractQualityReport["status"] =
+    !discriminating || weakContractWarnings.length > 0
+      ? "weak"
+      : overlySpecificWarnings.length > 0
+        ? "overly-specific"
+        : "strong";
+
+  return {
+    format: "glitchmuseum-contract-quality-v1",
+    status,
+    discriminating,
+    equivalenceChecks: {
+      total: eqCases.length,
+      passed: eqPassed,
+      passRate: eqRate,
+      cases: eqCases,
+    },
+    mutationTesting: {
+      tested: mutants.length,
+      killed,
+      killRate,
+      mutants,
+    },
+    overlySpecificWarnings,
+    weakContractWarnings,
+    limitations: [
+      "Controlled fixture mutations test contract sensitivity against recorded structural faults only; they do not prove general semantic correctness of arbitrary source code.",
+    ],
+  };
+}
+
 function buildCiWorkflowSnippet(exhibitId: string): string {
   return [
     "name: GlitchMuseum Regression Check",
@@ -1104,9 +1422,16 @@ export function synthesizeRegressionContract(
   const declaredObservedRun =
     usedSuppliedCorrected &&
     options.correctedProvenance?.source === "documented-observed-run";
+  const suppliedArtifactHashes = (
+    options.correctedProvenance?.artifactHashes ?? []
+  ).filter((h) => /^sha256:[0-9a-f]{64}$/i.test(h));
+  const hasObservedMetadata = Boolean(
+    options.correctedProvenance?.agentVersion ||
+      options.correctedProvenance?.capturedAt,
+  );
   const heldOutVerified =
     reproducesFailure && verifiesFix && hasHeldOutCases && extraValidationOk;
-  const documentedObservedVerified =
+  const selfDeclaredObservedVerified =
     reproducesFailure &&
     verifiesFix &&
     declaredObservedRun &&
@@ -1118,14 +1443,41 @@ export function synthesizeRegressionContract(
     !declaredObservedRun &&
     !hasHeldOutCases;
 
-  // Level 3 is ONLY granted for documented observed runs or passing held-out validation,
-  // never for an engine-synthesized twin or an unattributed manual fixture.
-  const level3IndependentObservedVerified =
-    heldOutVerified || documentedObservedVerified;
+  // Rigorous provenance rule: a self-declared CLI/API flag NEVER automatically
+  // promotes a fixture to independent verification! Level 3 requires passing
+  // unseen held-out validation cases with 0 FP and 0 FN.
+  const level3IndependentObservedVerified = heldOutVerified;
+
+  const evidenceOrigin: EvidenceOrigin = !usedSuppliedCorrected
+    ? "synthetic"
+    : !declaredObservedRun
+      ? "manual-user-fixture"
+      : suppliedArtifactHashes.length > 0
+        ? "observed-with-verifiable-artifacts"
+        : hasObservedMetadata
+          ? "observed-with-metadata"
+          : "self-declared-observed";
+
+  const integrityStatus: IntegrityStatus = bundle.exhibit.fingerprint
+    ? "sha256-verified"
+    : "unverified";
+
+  // GlitchMuseum offline core verifies SHA-256 integrity only, never cryptographic signatures.
+  const authenticityStatus: AuthenticityStatus = "unverified-self-declared";
+
+  const validationScope: ValidationScope = heldOutVerified
+    ? "held-out-corpus-validated"
+    : selfDeclaredObservedVerified
+      ? "self-declared-observed"
+      : manualFixtureVerified
+        ? "manual-fixture-only"
+        : level2SyntheticTwinVerified
+          ? "synthetic-twin-only"
+          : "inconclusive";
 
   const correctionProvenance: CorrectionProvenance = heldOutVerified
     ? "held-out-validation"
-    : documentedObservedVerified
+    : selfDeclaredObservedVerified
       ? "documented-observed-run"
       : manualFixtureVerified
         ? "manual-user-fixture"
@@ -1135,8 +1487,8 @@ export function synthesizeRegressionContract(
 
   const verificationTier: VerificationTier = heldOutVerified
     ? "held-out-validated"
-    : documentedObservedVerified
-      ? "documented-observed"
+    : selfDeclaredObservedVerified
+      ? "self-declared-observed"
       : manualFixtureVerified
         ? "manual-fixture-only"
         : level2SyntheticTwinVerified
@@ -1145,16 +1497,73 @@ export function synthesizeRegressionContract(
 
   const verificationNote =
     verificationTier === "held-out-validated"
-      ? `Held-out validated (${generalization?.passedExpectation ?? 0}/${generalization?.totalCases ?? 0} unseen cases matched with 0 FP and 0 FN).`
-      : verificationTier === "documented-observed"
-        ? "Documented observed run verified: contract caught the failing trace and passed a corrected run with declared observed provenance."
+      ? `Held-out validated (${generalization?.passedExpectation ?? 0}/${generalization?.totalCases ?? 0} unseen cases matched with 0 FP and 0 FN). Note: SHA-256 verifies integrity only, not third-party cryptographic authenticity.`
+      : verificationTier === "self-declared-observed"
+        ? `Self-declared observed correction (${evidenceOrigin}): contract caught the failing trace and passed the supplied correction. Self-declared provenance is NOT independent verification; supply unseen held-out cases or third-party review before gating production.`
         : verificationTier === "manual-fixture-only"
-          ? "Manual user fixture only: contract passed a manually supplied corrected fixture without observed-run provenance or held-out validation cases."
+          ? "Manual user fixture only: contract passed a manually supplied corrected fixture without observed-run metadata or held-out validation cases."
           : verificationTier === "synthetic-twin-only"
-            ? "Synthetic twin only (Level 2): contract is structurally valid and passed an engine-generated twin fixture. Supply a documented observed passing run or held-out validation cases before gating production."
+            ? "Synthetic twin only (Level 2): contract is structurally valid and passed an engine-generated twin fixture. Supply observed runs and unseen held-out cases before gating production."
             : "Inconclusive: contract did not achieve verified FAIL -> PASS separation across supplied evidence or failed held-out generalization. Review rules manually.";
 
   const correctedReference = options.correctedProvenance?.reference;
+  const contractQuality = analyzeContractQuality(bundle);
+
+  const failingHash = digestJson(bundle.failing);
+  const correctedHash = digestJson(bundle.corrected);
+  const lastFailing = bundle.failing.events[bundle.failing.events.length - 1];
+  const completeness: EvidenceManifest["completeness"] =
+    lastFailing?.type === "tool_called" || lastFailing?.type === "test_started"
+      ? "partial"
+      : "complete";
+
+  const sanitizedAgentVersion = options.correctedProvenance?.agentVersion
+    ? options.correctedProvenance.agentVersion.replace(/[^A-Za-z0-9._ -]/g, "").slice(0, 64)
+    : undefined;
+  const manifestTimestamp =
+    options.correctedProvenance?.capturedAt &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(
+      options.correctedProvenance.capturedAt,
+    )
+      ? options.correctedProvenance.capturedAt
+      : undefined;
+
+  const evidenceManifest: EvidenceManifest = {
+    format: "glitchmuseum-evidence-manifest-v1",
+    schemaVersion: "1.0.0",
+    importerVersion: manifestImporterVersion,
+    ...(sanitizedAgentVersion && { agentVersion: sanitizedAgentVersion }),
+    captureId: `cap-${failingHash.slice(7, 19)}`,
+    artifactHashes: {
+      failingFixtureSha256: failingHash,
+      correctedFixtureSha256: correctedHash,
+      contractBundleSha256: bundle.exhibit.fingerprint!,
+      ...(suppliedArtifactHashes.length > 0 && {
+        externalArtifactHashes: suppliedArtifactHashes,
+      }),
+    },
+    evidenceOrigin,
+    integrityStatus,
+    authenticityStatus,
+    validationScope,
+    executionStatus:
+      reproducesFailure && verifiesFix ? "fail-to-pass-verified" : "inconclusive",
+    ...(manifestTimestamp && { timestamp: manifestTimestamp }),
+    completeness,
+    verificationSummary: {
+      failingStatus: failingReport.status,
+      correctedStatus: correctedReport.status,
+      ruleCount: rules.length,
+      discriminating: contractQuality.discriminating,
+      mutationKillRate: contractQuality.mutationTesting.killRate,
+      overlySpecificWarningsCount: contractQuality.overlySpecificWarnings.length,
+    },
+    limitations: [
+      "SHA-256 hashes verify content integrity only; they do not prove cryptographic authenticity or publisher identity.",
+      "Self-declared provenance metadata and URLs are not independent proof that a fixture originated from a live run.",
+      "Verdicts apply exclusively to the supplied recorded evidence and never execute untrusted code.",
+    ],
+  };
 
   return {
     format: "glitchmuseum-f2t-v3",
@@ -1172,11 +1581,17 @@ export function synthesizeRegressionContract(
       level2SyntheticTwinVerified,
       level3IndependentObservedVerified,
       correctionProvenance,
+      evidenceOrigin,
+      integrityStatus,
+      authenticityStatus,
+      validationScope,
       ...(correctedReference !== undefined && { correctedReference }),
       verificationTier,
       verificationNote,
       ...(generalization && { generalization }),
     },
+    evidenceManifest,
+    contractQuality,
     ciWorkflowYaml: buildCiWorkflowSnippet(exhibitId),
   };
 }

@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
+import glitchmuseum
 from glitchmuseum import GlitchMuseum
 
 
@@ -50,7 +51,11 @@ class TestSharedEvaluator(unittest.TestCase):
         self.assertEqual(diff["status"], "baseline-weakened")
         bench = engine.independent_benchmark()
         self.assertEqual(bench["totalCases"], 26)
+        self.assertTrue(glitchmuseum.__version__.startswith("0.4.0"))
         corpus = engine.eval_corpus()
-        self.assertEqual(corpus["totalCases"], 100)
+        self.assertEqual(corpus["totalCases"], 116)
+        quality = engine.contract_quality(bundle)
+        self.assertEqual(quality["status"], "strong")
+        self.assertTrue(quality["discriminating"])
         with self.assertRaises(ValueError):
             engine.verify(bundle, {})

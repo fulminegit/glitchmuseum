@@ -816,7 +816,7 @@ async function main() {
           `Versioned Internal Evaluation Corpus v${corp.corpusVersion} (${corp.totalCases} cases — author-constructed, NOT third-party):`,
         );
         console.log(
-          `  Overall: P=${corp.overall.precision.toFixed(3)} R=${corp.overall.recall.toFixed(3)} Spec=${corp.overall.specificity.toFixed(3)} F1=${corp.overall.f1.toFixed(3)} FP=${corp.overall.fp} FN=${corp.overall.fn} Cov=${Math.round(corp.overall.coverage * 100)}% AmbAbstain=${Math.round(corp.overall.ambiguousAbstentionRate * 100)}%`,
+          `  Overall: P=${corp.overall.precision.toFixed(3)} R=${corp.overall.recall.toFixed(3)} Spec=${corp.overall.specificity.toFixed(3)} F1=${corp.overall.f1.toFixed(3)} FP=${corp.overall.fp} FN=${corp.overall.fn} TotalCov=${Math.round(corp.overall.totalCoverage * 100)}% NonAmbCov=${Math.round(corp.overall.nonAmbiguousCoverage * 100)}% Abstain=${Math.round(corp.overall.totalAbstentionRate * 100)}% AmbAbstain=${Math.round(corp.overall.ambiguousAbstentionRate * 100)}%`,
         );
         for (const s of corp.bySplit) {
           console.log(

@@ -186,7 +186,7 @@ describe("P1 Failure-to-Test Engine 3.1 Provenance & Behavioral Generalizability
     expect(manual.verification.verificationTier).toBe("manual-fixture-only");
     expect(manual.verification.level3IndependentObservedVerified).toBe(false);
 
-    // 3. Documented observed run (explicit provenance metadata)
+    // 3. Self-declared observed run (NEVER automatically promoted to Level 3 independent!)
     const observed = synthesizeRegressionContract(gm001.failing, {
       exhibitId: "GM-001",
       correctedFixture: gm001.corrected,
@@ -196,8 +196,9 @@ describe("P1 Failure-to-Test Engine 3.1 Provenance & Behavioral Generalizability
       },
     });
     expect(observed.verification.correctionProvenance).toBe("documented-observed-run");
-    expect(observed.verification.verificationTier).toBe("documented-observed");
-    expect(observed.verification.level3IndependentObservedVerified).toBe(true);
+    expect(observed.verification.verificationTier).toBe("self-declared-observed");
+    expect(observed.verification.level3IndependentObservedVerified).toBe(false);
+    expect(observed.verification.authenticityStatus).toBe("unverified-self-declared");
     expect(observed.verification.correctedReference).toBe("ci-run-2026-12-07");
 
     // 4. Held-out validation generalizing across paraphrases, renamed files/tools, and reordered steps
@@ -256,17 +257,17 @@ describe("P1 Failure-to-Test Engine 3.1 Provenance & Behavioral Generalizability
 });
 
 describe("P2 100-Case Versioned Corpus & 200-Session Scalability Stress Test", () => {
-  it("runs all 100 versioned cases across 6 splits with transparent adversarial limits", () => {
+  it("runs all 116 versioned cases across 7 splits with transparent adversarial limits", () => {
     const report = runVersionedEvalCorpusV1();
-    expect(report.corpusVersion).toBe("1.0.0");
-    expect(report.totalCases).toBe(100);
-    expect(report.bySplit).toHaveLength(6);
+    expect(report.corpusVersion).toBe("1.1.0");
+    expect(report.totalCases).toBe(116);
+    expect(report.bySplit).toHaveLength(7);
     expect(report.overall.fp).toBe(0);
     expect(report.overall.specificity).toBe(1);
     expect(report.overall.ambiguousAbstentionRate).toBe(1);
-    // Honest zero-LLM limits in adversarial split remain recorded as FNs (4 cases)
-    expect(report.overall.fn).toBe(4);
-    expect(report.errorAnalysis).toHaveLength(4);
+    // Honest zero-LLM limits remain recorded as FNs (4 in adversarial + 2 in rc4-frozen-new)
+    expect(report.overall.fn).toBe(6);
+    expect(report.errorAnalysis).toHaveLength(6);
     expect(report.authorshipNotice).toMatch(/Not an independent third-party/i);
   });
 

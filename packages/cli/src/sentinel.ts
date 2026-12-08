@@ -234,6 +234,34 @@ async function writeAtomic(
   }
 }
 
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    // EPERM means the process exists but belongs to another user/privilege level.
+    return code === "EPERM";
+  }
+}
+
+async function readLockOwner(
+  lockPath: string,
+): Promise<{ pid?: number; nonce?: string; startedAt?: number } | null> {
+  try {
+    const raw = await readFile(lockPath, "utf8");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      ...(typeof parsed.pid === "number" && { pid: parsed.pid }),
+      ...(typeof parsed.nonce === "string" && { nonce: parsed.nonce }),
+      ...(typeof parsed.startedAt === "number" && { startedAt: parsed.startedAt }),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function withStoreLock<T>(
   root: string,
   dir: string,
@@ -242,7 +270,10 @@ async function withStoreLock<T>(
   await assertNoSymlinkAncestors(root, dir);
   await mkdir(dir, { recursive: true });
   const lockPath = join(dir, "sentinel.lock");
+  const myNonce = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
   let acquired = false;
+  let activeHolderPid: number | undefined;
+
   for (let attempt = 0; attempt < 25; attempt++) {
     try {
       const handle = await open(
@@ -250,7 +281,10 @@ async function withStoreLock<T>(
         constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
       );
       try {
-        await handle.writeFile(`${process.pid}:${Date.now()}\n`, "utf8");
+        await handle.writeFile(
+          JSON.stringify({ pid: process.pid, nonce: myNonce, startedAt: Date.now() }) + "\n",
+          "utf8",
+        );
       } finally {
         await handle.close();
       }
@@ -259,23 +293,41 @@ async function withStoreLock<T>(
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "EEXIST") throw err;
-      const stale = await lstat(lockPath).catch(() => null);
-      if (stale && Date.now() - stale.mtimeMs > 10_000) {
-        await rm(lockPath, { force: true }).catch(() => undefined);
-        continue;
+      const owner = await readLockOwner(lockPath);
+      if (owner?.pid !== undefined) {
+        if (!isPidAlive(owner.pid)) {
+          // Owner process is demonstrably gone (ESRCH) -> safe to clean dead lock
+          await rm(lockPath, { force: true }).catch(() => undefined);
+          continue;
+        }
+        // Owner PID is alive -> NEVER break an active lock!
+        activeHolderPid = owner.pid;
+      } else {
+        // Unparseable or empty lock file: only clean if older than 30s to avoid racing writer init
+        const stale = await lstat(lockPath).catch(() => null);
+        if (stale && Date.now() - stale.mtimeMs > 30_000) {
+          await rm(lockPath, { force: true }).catch(() => undefined);
+          continue;
+        }
       }
-      await new Promise((res) => setTimeout(res, 20));
+      await new Promise((res) => setTimeout(res, 25));
     }
   }
   if (!acquired) {
     throw new Error(
-      "Could not acquire Sentinel local store lock after bounded retries; another Sentinel process may be active.",
+      activeHolderPid !== undefined
+        ? `Sentinel local store lock is actively held by PID ${activeHolderPid}. Refusing to break an active lock.`
+        : "Could not acquire Sentinel local store lock after bounded retries.",
     );
   }
   try {
     return await fn();
   } finally {
-    await rm(lockPath, { force: true }).catch(() => undefined);
+    // Only remove the lockfile if our own nonce still owns it
+    const current = await readLockOwner(lockPath);
+    if (current?.nonce === myNonce) {
+      await rm(lockPath, { force: true }).catch(() => undefined);
+    }
   }
 }
 
@@ -811,7 +863,28 @@ export async function sentinelPurge(confirm: boolean) {
       "Refusing to delete Sentinel data without explicit confirmation. Pass --confirm.",
     );
   }
-  const { storePath } = await sentinelPaths();
-  await rm(storePath, { force: true });
-  return { purged: true };
+  const { root, dir, storePath } = await sentinelPaths();
+  return withStoreLock(root, dir, async () => {
+    let removedFiles = 0;
+    const entries = await readdir(dir, { withFileTypes: true }).catch(
+      (err: NodeJS.ErrnoException) => {
+        if (err.code === "ENOENT") return [];
+        throw err;
+      },
+    );
+    // Remove primary store, ALL .corrupt.* recovery backups, and any leftover .tmp.* files
+    for (const entry of entries) {
+      if (
+        entry.isFile() &&
+        (entry.name === storeFileName ||
+          entry.name.startsWith(`${storeFileName}.corrupt.`) ||
+          entry.name.startsWith(`${storeFileName}.tmp.`))
+      ) {
+        await rm(join(dir, entry.name), { force: true });
+        removedFiles += 1;
+      }
+    }
+    await rm(storePath, { force: true });
+    return { purged: true, removedFiles };
+  });
 }

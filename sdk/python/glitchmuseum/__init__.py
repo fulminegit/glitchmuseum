@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from importlib import metadata as _metadata
 import json
 from pathlib import Path
 import shutil
 import subprocess
 from typing import Any
+
+try:
+    __version__ = _metadata.version("glitchmuseum")
+except _metadata.PackageNotFoundError:
+    __version__ = "0.4.0rc4"
 
 
 class GlitchMuseum:
@@ -107,3 +113,6 @@ class GlitchMuseum:
 
     def eval_corpus(self) -> dict[str, Any]:
         return self._exchange("eval_corpus")
+
+    def contract_quality(self, bundle: dict[str, Any]) -> dict[str, Any]:
+        return self._exchange("contract_quality", bundle=bundle)

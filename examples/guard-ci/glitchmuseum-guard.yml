@@ -1,9 +1,18 @@
-# Minimal-permission GlitchGuard CI workflow example
-# Protects against BOTH behavioral regressions AND silent PR weakening of .glitchmuseum/guard.json.
+# GlitchGuard Trusted Two-Ref CI Workflow Example
+# Security design:
+# 1. Uses read-only permissions (contents: read) — zero publish/write tokens exposed to PRs.
+# 2. Checks out the TRUSTED base branch into `.trusted-base/` for `.glitchmuseum/guard.json`,
+#    `.glitchmuseum/contracts/`, and the pinned evaluator version — NEVER trusting PR-modified
+#    contracts, hashes, or check scripts.
+# 3. Evaluates ONLY the data-only observed trace artifact from the PR.
+# 4. Fails closed (exit 1) if the PR silently removed or altered any pinned baseline contract.
+#
 # Note: SHA-256 fingerprints verify content integrity only (not cryptographic signatures).
-# Combine with GitHub branch protection / CODEOWNERS on .glitchmuseum/guard.json.
+# Protect `.github/workflows/`, `.glitchmuseum/guard.json`, and `.glitchmuseum/contracts/`
+# with GitHub branch protection + CODEOWNERS. No CI workflow can stop an actor who already
+# has repository admin permissions to disable branch protection.
 
-name: GlitchGuard Regression Gate
+name: GlitchGuard Trusted Regression Gate
 
 on:
   pull_request:
@@ -13,28 +22,37 @@ permissions:
   contents: read
 
 jobs:
-  glitchguard:
+  glitchguard-trusted:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out PR head (read-only)
+      - name: Check out trusted base branch (baseline, contracts, pinned lockfile)
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ github.base_ref }}
+          path: trusted-base
+
+      - name: Check out PR head into isolated data directory (never execute PR scripts)
+        uses: actions/checkout@v4
+        with:
+          path: pr-head
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24
 
-      - name: Extract trusted baseline from base branch
-        run: |
-          mkdir -p .tmp-guard
-          git show "origin/${{ github.base_ref }}:.glitchmuseum/guard.json" > .tmp-guard/trusted-guard.json
+      - name: Install pinned GlitchMuseum CLI from trusted registry pin
+        working-directory: trusted-base
+        run: npm install --no-save --ignore-scripts --save-exact glitchmuseum@0.4.0
 
-      - name: Verify PR did not silently remove or mutate pinned contracts
+      - name: Verify PR did not silently weaken .glitchmuseum/guard.json
         run: |
-          npx --yes glitchmuseum guard verify-baseline .tmp-guard/trusted-guard.json .glitchmuseum/guard.json --json
+          cp pr-head/.glitchmuseum/guard.json trusted-base/.pr-proposed-guard.json
+          cd trusted-base
+          npx --no-install glitchmuseum guard verify-baseline .glitchmuseum/guard.json .pr-proposed-guard.json --json
 
-      - name: Verify recorded agent trace against approved baseline
+      - name: Evaluate PR data-only trace against TRUSTED base contracts (read-only)
         run: |
-          npx --yes glitchmuseum guard check ./artifacts/observed-trace.json --no-record --json
+          cp pr-head/artifacts/observed-trace.json trusted-base/.pr-observed.json
+          cd trusted-base
+          npx --no-install glitchmuseum guard check .pr-observed.json --no-record --json

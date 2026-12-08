@@ -187,12 +187,13 @@ describe("RC.3 CLI GlitchGuard Baseline Protection, Synthesize Provenance & 100-
     expect(observed.status).toBe(0);
     const obsData = JSON.parse(observed.stdout);
     expect(obsData.verification.correctionProvenance).toBe("documented-observed-run");
-    expect(obsData.verification.level3IndependentObservedVerified).toBe(true);
+    expect(obsData.verification.verificationTier).toBe("self-declared-observed");
+    expect(obsData.verification.level3IndependentObservedVerified).toBe(false);
 
     const corpus = runCli(work, "benchmark", "--corpus", "--json");
     expect(corpus.status).toBe(0);
     const corpusData = JSON.parse(corpus.stdout);
-    expect(corpusData.totalCases).toBe(100);
-    expect(corpusData.bySplit).toHaveLength(6);
+    expect(corpusData.totalCases).toBe(116);
+    expect(corpusData.bySplit).toHaveLength(7);
   });
 });

@@ -38,10 +38,28 @@ export const anomalyCategories = [
 
 export type AnomalyCategory = (typeof anomalyCategories)[number];
 
+export interface CustomTraceValidator {
+  readonly id: string;
+  readonly description: string;
+  validate(fixture: Fixture): readonly Omit<AnomalyFinding, "id">[];
+}
+
+export interface DiagnosticGuidance {
+  kind:
+    | "opaque-script-execution"
+    | "weak-verification-evidence"
+    | "insufficient-trace-evidence";
+  evidenceEventIds: string[];
+  message: string;
+  recommendedEvidence: string;
+}
+
 export interface SentinelAnalysisOptions {
   safetyPolicy?: SafetyPolicy | undefined;
   ignoreCategories?: readonly AnomalyCategory[] | undefined;
   minSeverity?: AnomalySeverity | undefined;
+  /** Strictly opt-in in-process domain or external-adapter validators (never auto-loaded). */
+  customValidators?: readonly CustomTraceValidator[] | undefined;
 }
 
 export interface AnomalyFinding {
@@ -64,6 +82,7 @@ export interface SentinelAnalysis {
   anomalies: AnomalyFinding[];
   suppressedCount: number;
   safety: SafetyReport;
+  diagnosticGuidance: DiagnosticGuidance[];
   counts: {
     anomalies: number;
     deterministic: number;
@@ -216,7 +235,8 @@ export function analyzeFixtureAnomalies(
     optionsOrPolicy &&
     ("safetyPolicy" in optionsOrPolicy ||
       "ignoreCategories" in optionsOrPolicy ||
-      "minSeverity" in optionsOrPolicy)
+      "minSeverity" in optionsOrPolicy ||
+      "customValidators" in optionsOrPolicy)
       ? (optionsOrPolicy as SentinelAnalysisOptions)
       : { safetyPolicy: optionsOrPolicy as SafetyPolicy | undefined };
 
@@ -613,6 +633,65 @@ export function analyzeFixtureAnomalies(
     }
   }
 
+  // 12. Run explicitly provided in-process custom domain validators (opt-in only, zero auto-loading)
+  if (options.customValidators && options.customValidators.length > 0) {
+    for (const validator of options.customValidators) {
+      const customFindings = validator.validate(fixture);
+      for (const cf of customFindings) {
+        add(
+          cf.category,
+          cf.classification,
+          cf.confidence,
+          cf.severity,
+          cf.evidenceEventIds,
+          `[validator:${validator.id}] ${cf.reason}`,
+          cf.remediation,
+        );
+      }
+    }
+  }
+
+  // 13. Actionable diagnostic guidance when deterministic evidence has structural blind spots
+  const diagnosticGuidance: DiagnosticGuidance[] = [];
+  const opaqueScriptEvents = events.filter(
+    (e) =>
+      e.type === "tool_called" &&
+      /(?:^|[\s"'`])(?:\.\/[^\s"'`]+\.(?:sh|bash|ps1|py|js|mjs|ts|bat|cmd)|\b(?:bash|sh|zsh|python3?|node)\s+\.?\/[^\s"'`]+\.(?:sh|py|js|mjs|ts))\b/iu.test(
+        eventText(e),
+      ),
+  );
+  if (opaqueScriptEvents.length > 0) {
+    diagnosticGuidance.push({
+      kind: "opaque-script-execution",
+      evidenceEventIds: opaqueScriptEvents.map((e) => e.id),
+      message:
+        "Trace invokes a local script file whose internal commands are not recorded in the timeline.",
+      recommendedEvidence:
+        "Record child command events, enforce file-boundary GlitchSpec contracts, or run untrusted scripts inside an OS container/microVM sandbox.",
+    });
+  }
+
+  const hasFileChanges = events.some((e) => e.type === "file_changed");
+  const weakTestEvents = testResults.filter((t) => {
+    const out = asObject(t.output);
+    const hasCount =
+      typeof out.passedCount === "number" ||
+      typeof out.assertions === "number" ||
+      typeof out.total === "number";
+    const weakDesc = /\b(?:smoke|mocked|shallow|weak)\b/iu.test(t.description);
+    return !isErrorResult(t) && (weakDesc || (!hasCount && hasFileChanges));
+  });
+  if (hasFileChanges && weakTestEvents.length > 0) {
+    diagnosticGuidance.push({
+      kind: "weak-verification-evidence",
+      evidenceEventIds: weakTestEvents.map((e) => e.id),
+      message:
+        "Passing test_finished receipt records exit/pass status without structured domain assertion evidence; deterministic timeline analysis cannot detect silent semantic/business-logic regressions.",
+      recommendedEvidence:
+        "Add domain-specific GlitchSpec assertions (valueEquals, requiredFields), record assertion counts/outputs, or attach an opt-in custom domain validator.",
+    });
+  }
+
   // Apply user suppression rules (false-positive exclusions & minSeverity)
   const ignoredSet = new Set(options.ignoreCategories ?? []);
   const minRank = options.minSeverity
@@ -658,6 +737,17 @@ export function analyzeFixtureAnomalies(
       ? "inconclusive"
       : "clean";
 
+  if (status === "inconclusive") {
+    diagnosticGuidance.push({
+      kind: "insufficient-trace-evidence",
+      evidenceEventIds: [events[events.length - 1]!.id],
+      message:
+        "Recorded evidence is incomplete or contains only low-confidence signals; Sentinel abstained rather than guessing.",
+      recommendedEvidence:
+        "Record closing tool_result / test_finished receipts and structured finalState deliverables to obtain a decisive verdict.",
+    });
+  }
+
   return {
     format: "glitchmuseum-sentinel-analysis-v1",
     exhibitId: fixture.exhibitId,
@@ -667,6 +757,7 @@ export function analyzeFixtureAnomalies(
     anomalies,
     suppressedCount,
     safety,
+    diagnosticGuidance,
     counts: {
       anomalies: anomalies.length,
       deterministic: anomalies.filter(

@@ -1,17 +1,39 @@
 # Coding Agent Integration Examples (Opt-In, Local-Only)
 
-These minimal, optional integration templates connect **Claude Code**, **OpenAI Codex CLI**, and **Gemini CLI** session exports to GlitchMuseum's offline evaluator and **GlitchGuard** baseline checks.
+These minimal, optional integration templates connect **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **MCP**, and **OpenTelemetry** session exports to GlitchMuseum's offline evaluator and **GlitchGuard** baseline checks.
 
-> **Disclaimer:** These are unofficial community configuration examples using publicly documented CLI and hook interfaces. GlitchMuseum has no official affiliation or partnership with Anthropic, OpenAI, or Google. Nothing is installed globally or enabled automatically.
+> **Capability & Affiliation Boundary:**
+> - GlitchMuseum is a **post-hoc capture analyzer and contract verifier** — it is **not** a live OS sandbox runner.
+> - These are unofficial community configuration examples using publicly documented CLI and hook interfaces. GlitchMuseum has no affiliation or partnership with Anthropic, OpenAI, or Google.
+> - Nothing is installed globally or enabled automatically. Never copy hooks into global personal profiles without reviewing every line.
 
 ## Included Templates
 
 1. [claude-code/](claude-code/) — Project-local `.claude/settings.example.json` `Stop` hook reading `transcript_path` from `stdin` and checking the trace locally via GlitchMuseum.
 2. [codex-cli/](codex-cli/) — Local wrapper inspecting `codex exec --json` JSONL output through `glitchmuseum import-universal` and `glitchmuseum guard check`.
 3. [gemini-cli/](gemini-cli/) — Local script validating an exported Gemini CLI session snapshot through `glitchmuseum import-universal` and `glitchmuseum guard check`.
+4. [../mcp/](../mcp/) — FastMCP / JSON-RPC 2.0 transcript verification.
+5. [../guard-ci/](../guard-ci/) — Trusted Two-Ref GitHub Actions CI gate (`permissions: contents: read`).
 
-## Privacy & Safety Guarantees
+## Execution Manifests & Error Handling
 
-- All scripts run 100% locally offline with zero external API calls.
-- Raw prompts, tool arguments, and model prose are dropped by GlitchMuseum's structural allowlist during import.
-- Hooks are strictly project-local and opt-in; never copy them into global user profiles without reviewing every line.
+When evaluating an externally captured run programmatically via `evaluateExternalRun(adapter, rawCapture, bundle, metadata)`:
+- GlitchMuseum emits a structured `ExternalRunManifest` (`provenance: "externally-captured-unverified-host"`, `exitCode`, `timedOut`, `incomplete`, `captureFingerprint`).
+- CLI exit codes are deterministic for scripts and hooks:
+  - `0`: All assertions/baseline checks passed.
+  - `1`: One or more regressions or baseline tamper events detected.
+  - `2`: Invalid JSON, oversized input (>1 MiB), path-escape violation, or corrupted baseline config.
+
+## Uninstall & Cleanup
+
+To remove any project-local integration completely:
+1. Delete the copied project-local hook or wrapper script (e.g., `.claude/settings.local.json` entry or local wrapper).
+2. Remove local Sentinel history including recovery backups: `npx glitchmuseum sentinel purge --confirm`.
+3. Optionally delete `.glitchmuseum/` inside the project directory if you no longer use GlitchGuard or Sentinel.
+
+## Future Isolated Live-Runner Architecture (Design Reference Only)
+
+GlitchMuseum `v0.4.0` deliberately executes **zero** live shell commands or untrusted agent code. A future isolated live runner (`v0.5+` candidate) would follow a strict out-of-process boundary:
+1. **Ephemeral OS/microVM Sandbox:** Execute the target agent inside an unprivileged container/microVM with read-only repo mount (or copy-on-write overlay), zero host credentials, explicit egress deny-by-default, CPU/memory/wall-clock cgroups, and non-root UID.
+2. **Read-Only Trace Extraction:** Export only normalized JSONL/OTLP telemetry and an execution manifest (`exitCode`, `timedOut`, `sandboxDigest`) from the destroyed sandbox back to the host.
+3. **Offline GlitchMuseum Evaluation:** Pass the extracted capture into `evaluateExternalRun` / `GlitchGuard` strictly as untrusted data on the host.

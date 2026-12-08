@@ -1,5 +1,6 @@
 import {
   analyzeActionSafety,
+  analyzeContractQuality,
   analyzeFixtureAnomalies,
   compareEvidence,
   compareEvidenceDetailed,
@@ -113,6 +114,8 @@ export async function exchange() {
       return runIndependentBenchmark();
     case "eval_corpus":
       return runVersionedEvalCorpusV1();
+    case "contract_quality":
+      return analyzeContractQuality(request.bundle);
     default:
       throw new Error("Unknown bridge operation.");
   }
