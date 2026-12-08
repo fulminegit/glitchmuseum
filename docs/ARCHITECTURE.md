@@ -17,7 +17,7 @@ The homepage presents a real Lab alongside the product introduction. The same La
 
 The design uses a charcoal surface, a cool blue frame for the live evidence panel, and orange for actions and focus. Space Grotesk anchors titles, Inter carries prose, and JetBrains Mono identifies code and evidence. Motion is optional and the procedural artwork respects reduced-motion preferences.
 
-The production sitemap lists the canonical homepage. Hash routes keep existing bookmarked exhibits working on static hosts. Individual exhibit pages would need separately generated HTML with their own canonical URLs before they could be listed independently in the sitemap.
+The production [sitemap](https://glitchmuseum.eu/sitemap.xml) lists the homepage and generated static case summaries. Share [The Phantom Test summary](https://glitchmuseum.eu/cases/the-phantom-test/) when you want a quick overview or a discoverable link: the summary declares its own URL as canonical. Use its **Open the interactive exhibit** link, or share [the interactive exhibit](https://glitchmuseum.eu/#/museum/the-phantom-test) directly, when readers want to inspect and replay the recorded evidence. Hash routes keep bookmarked exhibits working on static hosts.
 
 ### Local trace comparison
 
