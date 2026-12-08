@@ -10,10 +10,21 @@ These minimal, optional integration templates connect **Claude Code**, **OpenAI 
 ## Included Templates
 
 1. [claude-code/](claude-code/) — Project-local `.claude/settings.example.json` `Stop` hook reading `transcript_path` from `stdin` and checking the trace locally via GlitchMuseum.
-2. [codex-cli/](codex-cli/) — Local wrapper inspecting `codex exec --json` JSONL output through `glitchmuseum import-universal` and `glitchmuseum guard check`.
-3. [gemini-cli/](gemini-cli/) — Local script validating an exported Gemini CLI session snapshot through `glitchmuseum import-universal` and `glitchmuseum guard check`.
+2. [codex-cli/](codex-cli/) — Local wrapper inspecting `codex exec --json` JSONL output through the bounded CLI importer and Sentinel.
+3. [gemini-cli/](gemini-cli/) — Local script validating an exported Gemini CLI session snapshot through the bounded CLI importer and Sentinel.
 4. [../mcp/](../mcp/) — FastMCP / JSON-RPC 2.0 transcript verification.
 5. [../guard-ci/](../guard-ci/) — Trusted Two-Ref GitHub Actions CI gate (`permissions: contents: read`).
+
+## Use an exported trace
+
+Build the checkout or install the matching local CLI and core tarballs together. When copying the examples, preserve the `examples/agent-integrations/` directory structure. From the project root run:
+
+```sh
+node examples/agent-integrations/codex-cli/check-codex-exec.mjs examples/traces/codex-exec.jsonl
+node examples/agent-integrations/gemini-cli/check-gemini-snapshot.mjs examples/traces/gemini-cli.jsonl
+```
+
+These wrappers emit Sentinel counts. Exit 0 means clean, 1 means anomalies detected and 2 means inconclusive or invalid input. For a reviewed baseline, run the separate GlitchGuard example. The Claude Stop hook is advisory and exits successfully on partial input. By default it accepts transcript files within the working directory. To opt in to a different transcript directory, set `GLITCHMUSEUM_TRANSCRIPT_DIR` to that specific trusted directory in the invoking environment. The hook ignores paths outside that root and applies the CLI file limits.
 
 ## Execution Manifests & Error Handling
 

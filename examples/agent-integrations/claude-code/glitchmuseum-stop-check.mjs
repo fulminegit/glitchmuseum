@@ -8,33 +8,25 @@
  * the last turn may still be flushing when Stop fires. This script fails open
  * (exit 0) on partial writes and logs a concise local summary to stderr.
  */
-import { readFile } from "node:fs/promises";
-import {
-  analyzeFixtureAnomalies,
-  importUniversalTrace,
-  summarizeSafetyReport,
-} from "../../../packages/core/dist/index.js";
+import { analyzeExport } from "../analyze-export.mjs";
 
-let rawStdin = "";
-process.stdin.setEncoding("utf8");
-for await (const chunk of process.stdin) rawStdin += chunk;
-rawStdin = rawStdin.trim();
-if (!rawStdin) process.exit(0);
+async function onStop() {
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of process.stdin) {
+    length += chunk.length;
+    if (length > 32 * 1024) return;
+    chunks.push(chunk);
+  }
+  if (!length) return;
+  const { transcript_path: path } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (typeof path !== "string" || !path.endsWith(".jsonl")) return;
+  const result = analyzeExport(path, "claude-code", process.env.GLITCHMUSEUM_TRANSCRIPT_DIR || process.cwd());
+  console.error(`[GlitchMuseum] status=${result.status} events=${result.eventCount} anomalies=${result.counts.anomalies} safety=${result.safety.counts.total}`);
+}
 
 try {
-  const payload = JSON.parse(rawStdin);
-  const transcriptPath = payload?.transcript_path;
-  if (typeof transcriptPath !== "string" || !transcriptPath.endsWith(".jsonl")) {
-    process.exit(0);
-  }
-  const text = await readFile(transcriptPath, "utf8");
-  const imported = importUniversalTrace(text, "GM-900001", "claude-code");
-  const analysis = analyzeFixtureAnomalies(imported.fixture);
-  const safeSafety = summarizeSafetyReport(analysis.safety);
-  console.error(
-    `[GlitchMuseum] status=${analysis.status} events=${analysis.eventCount} anomalies=${analysis.counts.anomalies} safety=${safeSafety.counts.total}`,
-  );
+  await onStop();
 } catch {
-  // Never leak raw transcript contents into stderr
   console.error("[GlitchMuseum] Skipped incomplete or unsupported transcript.");
 }

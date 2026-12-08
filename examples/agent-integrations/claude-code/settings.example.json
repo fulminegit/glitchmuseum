@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PROJECT_DIR}/.claude/hooks/glitchmuseum-stop-check.mjs"
+            "command": "node \"${CLAUDE_PROJECT_DIR}/examples/agent-integrations/claude-code/glitchmuseum-stop-check.mjs\""
           }
         ]
       }
