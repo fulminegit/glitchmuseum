@@ -6,6 +6,7 @@ import {
   GitPullRequest,
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import { CopyCode } from "../components/CopyCode";
 import { ExhibitCard } from "../components/ExhibitCard";
 import { Lab } from "../components/Lab";
 import { Replay } from "../components/Replay";
@@ -60,7 +61,15 @@ export function Exhibit() {
         <span className={"severity " + exhibit.severity}>
           {exhibit.severity} severity
         </span>
-        <span>{provenance[exhibit.sourceType]}</span>
+        <span
+          className={
+            exhibit.sourceType === "documented-incident"
+              ? "provenance-tag incident"
+              : "provenance-tag"
+          }
+        >
+          {provenance[exhibit.sourceType]}
+        </span>
         <span>{verification[exhibit.verificationStatus]}</span>
         <span>Revision {exhibit.revision}</span>
       </div>
@@ -128,13 +137,18 @@ export function Exhibit() {
       <section className="detail-section detail-split">
         <div>
           <h2>Reproduce locally</h2>
-          <pre className="code-block">
-            <code>
-              {"npm run cli -- verify " + exhibit.id + " --fixture failing"}
-            </code>
-          </pre>
-          <Link className="text-link" to="/toolkit">
-            Open toolkit setup <ArrowUpRight size={16} />
+          <CopyCode
+            code={
+              "npm run cli -- verify " +
+              exhibit.id +
+              " --fixture failing\nnpm run cli -- verify " +
+              exhibit.id +
+              " --fixture corrected"
+            }
+            compact
+          />
+          <Link className="text-link" to="/toolkit" style={{ marginTop: "0.6rem" }}>
+            Open toolkit setup <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
         </div>
         <div>

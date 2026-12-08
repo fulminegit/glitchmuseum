@@ -118,13 +118,63 @@ export function Museum() {
     setParams(next, { replace: true });
   }
 
+  const source = params.get("source") ?? "";
+  const incidentCount = bundles.filter(
+    ({ exhibit }) => exhibit.sourceType === "documented-incident",
+  ).length;
+  const syntheticCount = bundles.filter(
+    ({ exhibit }) => exhibit.sourceType === "synthetic",
+  ).length;
+
   return (
     <section className="shell inner-page">
+      <p className="eyebrow">
+        <span className="pixel" aria-hidden="true" />
+        Museum 3.0 · Paired Regression Specimens
+      </p>
       <h1>Museum Explorer</h1>
       <p className="page-intro">
-        Inspect the evidence behind recurring agent failures and take a
-        regression test with you.
+        Inspect the evidence behind recurring agent failures—clearly separating
+        documented incident reconstructions from synthetic models—and take a
+        deterministic regression contract offline.
       </p>
+      <div
+        className="museum-summary-strip"
+        role="group"
+        aria-label="Specimen source shortcuts"
+      >
+        <button
+          type="button"
+          className="filter-chip"
+          aria-pressed={!source}
+          onClick={() => set("source", "")}
+        >
+          All specimens ({bundles.length})
+        </button>
+        <button
+          type="button"
+          className="filter-chip"
+          aria-pressed={source === "documented-incident"}
+          onClick={() =>
+            set(
+              "source",
+              source === "documented-incident" ? "" : "documented-incident",
+            )
+          }
+        >
+          Documented incidents ({incidentCount})
+        </button>
+        <button
+          type="button"
+          className="filter-chip"
+          aria-pressed={source === "synthetic"}
+          onClick={() =>
+            set("source", source === "synthetic" ? "" : "synthetic")
+          }
+        >
+          Synthetic models ({syntheticCount})
+        </button>
+      </div>
       <div className="filters">
         <div className="search-field">
           <Search size={20} aria-hidden="true" />

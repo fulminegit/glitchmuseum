@@ -25,6 +25,10 @@ export default function Chaos() {
 
   return (
     <section className="shell inner-page">
+      <p className="eyebrow">
+        <span className="pixel" aria-hidden="true" />
+        MCP Chaos Lab 2.0 · 20 Seeded Faults + Clean Controls
+      </p>
       <h1>MCP Chaos Lab</h1>
       <p className="page-intro">
         Model 20 synthetic MCP tool failures in paired fixtures, run seeded

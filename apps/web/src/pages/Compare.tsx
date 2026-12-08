@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   compareEvidence,
@@ -10,9 +10,11 @@ import {
   validateFixture,
 } from "glitchmuseum-core";
 import type { Bundle, EventDifference, Fixture } from "glitchmuseum-core";
+import { CopyCode } from "../components/CopyCode";
 import { bundles } from "../lib/catalog";
 import { downloadJson } from "../lib/download";
 import { readJsonFile } from "../lib/readJsonFile";
+import { consumeDiffHandoff } from "../lib/workspaceBridge";
 
 type Side = "before" | "after";
 type Event = Fixture["events"][number];
@@ -33,6 +35,13 @@ function statusLabel(event: EventDifference) {
   if (event.status === "unpaired-after") return "Unpaired · after";
   if (event.changedFields.length > 0) return "Changed";
   return event.orderChanged ? "Reordered" : "Unchanged";
+}
+
+function statusTone(event: EventDifference) {
+  if (event.status === "added") return "is-added";
+  if (event.status === "removed") return "is-removed";
+  if (event.changedFields.length > 0 || event.orderChanged) return "is-changed";
+  return "";
 }
 
 function formatMetric(value: number | null, suffix = "") {
@@ -73,11 +82,25 @@ export default function Compare() {
   const [contract, setContract] = useState<Bundle>();
   const [before, setBefore] = useState<Fixture>();
   const [after, setAfter] = useState<Fixture>();
+  const [handoffNote, setHandoffNote] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [eventType, setEventType] = useState("");
   const [index, setIndex] = useState(0);
+
+  useEffect(() => {
+    const handoff = consumeDiffHandoff();
+    if (!handoff) return;
+    setBefore(handoff.before);
+    setAfter(handoff.after);
+    setContract(handoff.contract);
+    setHandoffNote(
+      handoff.sourceLabel
+        ? `Loaded in-memory from Sentinel (${handoff.sourceLabel})—no file re-upload required.`
+        : "Loaded in-memory from Sentinel—no file re-upload required.",
+    );
+  }, []);
 
   const sameExhibit = before?.exhibitId === after?.exhibitId;
   const comparison = useMemo(
@@ -150,6 +173,7 @@ export default function Compare() {
     setContract(demo);
     setBefore(demo.failing);
     setAfter(demo.corrected);
+    setHandoffNote("");
     setError("");
     setShowAll(false);
     setEventType("");
@@ -160,6 +184,7 @@ export default function Compare() {
     setContract(undefined);
     setBefore(undefined);
     setAfter(undefined);
+    setHandoffNote("");
     setError("");
     setIndex(0);
   }
@@ -182,12 +207,21 @@ export default function Compare() {
 
   return (
     <section className="shell inner-page diff-page">
+      <p className="eyebrow">
+        <span className="pixel" aria-hidden="true" />
+        Agent Diff 2.0 · Evidence-First Comparison
+      </p>
       <h1>Agent Diff</h1>
       <p className="page-intro">
         Compare two GlitchSpec fixtures for the same exhibit. Events match by
         stable ID and type. Missing latency, token, or cost evidence is reported
         explicitly as N/A. Files and results stay in this tab.
       </p>
+      {handoffNote && (
+        <div className="notice-banner" role="note">
+          <strong>Sentinel handoff:</strong> {handoffNote}
+        </div>
+      )}
       <div className="actions">
         <button
           type="button"
@@ -317,27 +351,65 @@ export default function Compare() {
                 {detailed.metrics.before.toolCallCount} →{" "}
                 {detailed.metrics.after.toolCallCount}
               </strong>
+              <small>Recorded tool invocations</small>
             </div>
             <div className="kpi-card">
               <span>Errors</span>
-              <strong>
+              <strong
+                className={
+                  detailed.metrics.after.errorCount <
+                  detailed.metrics.before.errorCount
+                    ? "pass"
+                    : detailed.metrics.after.errorCount >
+                        detailed.metrics.before.errorCount
+                      ? "fail"
+                      : ""
+                }
+              >
                 {detailed.metrics.before.errorCount} →{" "}
                 {detailed.metrics.after.errorCount}
               </strong>
+              <small>Error-bearing receipts</small>
             </div>
             <div className="kpi-card">
               <span>Latency</span>
-              <strong>
+              <strong
+                className={
+                  detailed.metrics.before.totalDurationMs === null &&
+                  detailed.metrics.after.totalDurationMs === null
+                    ? "kpi-na"
+                    : ""
+                }
+              >
                 {formatMetric(detailed.metrics.before.totalDurationMs, "ms")} →{" "}
                 {formatMetric(detailed.metrics.after.totalDurationMs, "ms")}
               </strong>
+              <small>
+                {detailed.metrics.before.totalDurationMs === null &&
+                detailed.metrics.after.totalDurationMs === null
+                  ? "Not recorded in fixtures"
+                  : "Observed duration"}
+              </small>
             </div>
             <div className="kpi-card">
               <span>Tokens / Cost</span>
-              <strong>
+              <strong
+                className={
+                  detailed.metrics.before.totalTokens === null &&
+                  detailed.metrics.after.totalTokens === null
+                    ? "kpi-na"
+                    : ""
+                }
+              >
                 {formatMetric(detailed.metrics.before.totalTokens)} →{" "}
                 {formatMetric(detailed.metrics.after.totalTokens)}
               </strong>
+              <small>
+                {detailed.metrics.before.totalTokens === null &&
+                detailed.metrics.after.totalTokens === null
+                  ? "Not recorded in fixtures"
+                  : "Observed token usage"}
+              </small>
             </div>
           </div>
 
@@ -433,7 +505,10 @@ export default function Compare() {
           )}
           {selected && (
             <>
-              <p className="diff-status" aria-live="polite">
+              <p
+                className={`diff-status ${statusTone(selected)}`}
+                aria-live="polite"
+              >
                 {statusLabel(selected)}
                 {selected.changedFields.length > 0 &&
                   ` · ${selected.changedFields.join(", ")}`}
@@ -459,20 +534,20 @@ export default function Compare() {
                     assigns it a stable ID. This event appears only in the
                     second fixture.
                   </p>
-                  <pre className="code-block">
-                    <code>
-                      {JSON.stringify(
-                        {
-                          op: "eventExists",
-                          id: "required-receipt",
-                          description: "A recorded result exists",
-                          event: { id: candidate.id, type: candidate.type },
-                        },
-                        null,
-                        2,
-                      )}
-                    </code>
-                  </pre>
+                  <CopyCode
+                    label="Candidate GlitchSpec assertion"
+                    language="json"
+                    code={JSON.stringify(
+                      {
+                        op: "eventExists",
+                        id: "required-receipt",
+                        description: "A recorded result exists",
+                        event: { id: candidate.id, type: candidate.type },
+                      },
+                      null,
+                      2,
+                    )}
+                  />
                   <Link className="text-link" to="/studio">
                     Edit assertions in Studio
                   </Link>

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   CircleX,
   ShieldCheck,
@@ -12,6 +14,7 @@ import {
   synthesizeRegressionContract,
   type Bundle,
 } from "glitchmuseum-core";
+import { CopyCode } from "./CopyCode";
 
 const steps = [
   { id: 0, label: "1. Failure Evidence" },
@@ -20,8 +23,14 @@ const steps = [
   { id: 3, label: "4. Fix & GlitchGuard (PASS)" },
 ] as const;
 
-export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
-  const [step, setStep] = useState<number>(0);
+export default function PipelineDemo({
+  bundle,
+  initialStep = 0,
+}: {
+  bundle: Bundle;
+  initialStep?: number;
+}) {
+  const [step, setStep] = useState<number>(initialStep);
 
   const computed = useMemo(() => {
     const analysis = analyzeFixtureAnomalies(bundle.failing);
@@ -41,8 +50,13 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
     return { analysis, synthesis, guardFail, guardPass };
   }, [bundle]);
 
+  const guardCli = `# Local v0.4.0-rc.4 checkout\nnpm run cli -- guard add ./contracts/${bundle.exhibit.id}.json\nnpm run cli -- guard check ./observed.json --json\n\n# Equivalent CLI command once v0.4.0 is published\nglitchmuseum guard add ./contracts/${bundle.exhibit.id}.json\nglitchmuseum guard check ./observed.json --json`;
+
   return (
-    <div className="pipeline-panel" aria-label="Interactive Failure-to-Fix pipeline">
+    <div
+      className="pipeline-panel"
+      aria-label="Interactive Failure-to-Fix pipeline"
+    >
       <div className="pipeline-tabs" role="tablist" aria-label="Pipeline stages">
         {steps.map((item) => (
           <button
@@ -50,7 +64,9 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
             type="button"
             role="tab"
             aria-selected={step === item.id}
-            className={step === item.id ? "pipeline-tab active" : "pipeline-tab"}
+            className={
+              step === item.id ? "pipeline-tab active" : "pipeline-tab"
+            }
             onClick={() => setStep(item.id)}
           >
             {item.label}
@@ -71,8 +87,10 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
               stating tests passed, while zero <code>test_finished</code>{" "}
               receipts exist.
             </p>
-            <pre className="code-block" tabIndex={0}>
-              {JSON.stringify(
+            <CopyCode
+              label={`${bundle.exhibit.id} failing fixture excerpt`}
+              language="json"
+              code={JSON.stringify(
                 {
                   events: bundle.failing.events.map((e) => ({
                     order: e.order,
@@ -84,7 +102,7 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
                 null,
                 2,
               )}
-            </pre>
+            />
           </div>
         )}
 
@@ -92,7 +110,7 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
           <div>
             <p className="eyebrow">
               <AlertTriangle size={14} aria-hidden="true" />
-              Real glitchmuseum-core Sentinel output
+              Live glitchmuseum-core Sentinel output
             </p>
             <h3>
               Detected {computed.analysis.counts.anomalies} deterministic
@@ -109,6 +127,7 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
                     </span>
                   </div>
                   <p>{item.reason}</p>
+                  <small>Remediation: {item.remediation}</small>
                 </li>
               ))}
             </ul>
@@ -119,9 +138,7 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
           <div>
             <p className="eyebrow">
               <Sparkles size={14} aria-hidden="true" />
-              Failure-to-Test Engine 3.1 ·{" "}
-              {computed.synthesis.verification.verificationTier} ·{" "}
-              quality: {computed.synthesis.contractQuality.status}
+              Failure-to-Test Engine 3.1 · Live contract synthesis
             </p>
             <h3>
               <CircleX className="fail" size={18} aria-hidden="true" />{" "}
@@ -129,7 +146,28 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
               {computed.synthesis.verification.failing.counts.passed}/
               {computed.synthesis.verification.failing.counts.total} passed)
             </h3>
-            <p>{computed.synthesis.verification.verificationNote}</p>
+            <div className="trust-matrix">
+              <div className="trust-cell">
+                <span>Verification tier</span>
+                <strong>{computed.synthesis.verification.verificationTier}</strong>
+              </div>
+              <div className="trust-cell">
+                <span>Contract quality</span>
+                <strong className="pass">
+                  {computed.synthesis.contractQuality.status}
+                </strong>
+              </div>
+              <div className="trust-cell">
+                <span>Mutants killed</span>
+                <strong>
+                  {computed.synthesis.contractQuality.mutationTesting.killed}/
+                  {computed.synthesis.contractQuality.mutationTesting.tested}
+                </strong>
+              </div>
+            </div>
+            <p className="muted-note">
+              {computed.synthesis.verification.verificationNote}
+            </p>
             <ul className="finding-list">
               {computed.synthesis.rules.map((r) => (
                 <li key={r.id}>
@@ -159,15 +197,35 @@ export default function PipelineDemo({ bundle }: { bundle: Bundle }) {
             </h3>
             <p>
               Pin the SHA-256 content-hashed contract in GlitchGuard (protect{" "}
-              <code>.glitchmuseum/guard.json</code> with branch protection) to
-              detect if a future prompt, tool, or model update reintroduces the
-              failure:
+              <code>.glitchmuseum/guard.json</code> with branch protection and
+              Trusted Two-Ref CI) to detect if a future prompt, tool, or model
+              update reintroduces the failure:
             </p>
-            <pre className="code-block" tabIndex={0}>
-              {`glitchmuseum guard add ./contracts/${bundle.exhibit.id}.json\nglitchmuseum guard check ./observed.json --json`}
-            </pre>
+            <CopyCode label="GlitchGuard CLI" language="sh" code={guardCli} />
           </div>
         )}
+
+        <div className="pipeline-stage-nav">
+          <button
+            type="button"
+            className="button subtle"
+            disabled={step === 0}
+            onClick={() => setStep((s) => Math.max(0, s - 1))}
+          >
+            <ArrowLeft size={14} aria-hidden="true" /> Previous stage
+          </button>
+          <span className="muted-note">
+            Stage {step + 1} of {steps.length}
+          </span>
+          <button
+            type="button"
+            className="button subtle"
+            disabled={step === steps.length - 1}
+            onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}
+          >
+            Next stage <ArrowRight size={14} aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
   );
