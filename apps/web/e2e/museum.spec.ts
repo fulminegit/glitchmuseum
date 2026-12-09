@@ -110,9 +110,9 @@ test("search, filter, sort, reset, and preserve a shareable exhibit route", asyn
   await page.goto("./");
   await page.getByRole("link", { name: "Browse all exhibits" }).click();
   const search = page.getByRole("textbox", { name: "Search exhibits" });
-  await expect(page.getByRole("status")).toHaveText("9 exhibits");
+  await expect(page.getByRole("status")).toHaveText("15 exhibits");
   await page.getByLabel("Severity").selectOption("high");
-  await expect(page.getByRole("status")).toHaveText("4 exhibits");
+  await expect(page.getByRole("status")).toHaveText("7 exhibits");
   await page.getByLabel("Category").selectOption("Code Consistency");
   await expect(page.getByRole("status")).toHaveText("1 exhibit");
   await page.getByLabel("Provenance").selectOption("documented-incident");
@@ -123,7 +123,7 @@ test("search, filter, sort, reset, and preserve a shareable exhibit route", asyn
   await page.getByLabel("Verification").selectOption("fixture-verified");
   await page.getByLabel("Sort by").selectOption("title");
   await expect(page.getByRole("article").first()).toContainText(
-    "The False Completion",
+    "Duplicate JSONL ID Key Breaks Tool Correlation",
   );
   await search.fill("phantom");
   await page.getByRole("button", { name: "List view" }).click();
@@ -180,7 +180,7 @@ test("replay is keyboard-operable and exhibit downloads contain both fixtures", 
 
 test("rapid filter changes preserve both query updates", async ({ page }) => {
   await page.goto("./#/museum");
-  await expect(page.getByRole("status")).toHaveText("9 exhibits");
+  await expect(page.getByRole("status")).toHaveText("15 exhibits");
   const filters = page.locator(".filter-fields");
   await filters.evaluate((container) => {
     const category = container.querySelector<HTMLSelectElement>(
@@ -206,7 +206,7 @@ test("packs are portable and the layout fits the viewport", async ({
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Glitch Packs",
   );
-  await expect(page.getByRole("article")).toHaveCount(4);
+  await expect(page.getByRole("article")).toHaveCount(6);
   const download = page.waitForEvent("download");
   await page
     .getByRole("article")
@@ -230,9 +230,10 @@ test("replay keeps keyboard selection inside an overflowing timeline", async ({ 
   await page.goto("./#/museum/the-infinite-fix");
   // Make the existing exhibit overflow consistently at both viewport sizes.
   const timeline = page.locator(".replay .timeline");
+  await timeline.scrollIntoViewIfNeeded();
   await timeline.evaluate(list => { list.style.maxHeight = "9rem"; });
   const slider = page.getByRole("slider", { name: "Event position" });
-  expect(await timeline.evaluate(list => list.scrollHeight > list.clientHeight)).toBe(true);
+  await expect.poll(() => timeline.evaluate(list => list.scrollHeight > list.clientHeight)).toBe(true);
 
   for (const key of ["End", "Home"]) {
     await slider.press(key);

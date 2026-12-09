@@ -1,7 +1,11 @@
 import { runAssertions } from "./evaluate.js";
 import { validateBundle, validateFixture } from "./validate.js";
 import type { Assertion, Fixture } from "./schema.js";
-import { compareFixtures } from "./compare.js";
+import {
+  compareFixtureMetrics,
+  compareFixtures,
+  type CostPricingSchedule,
+} from "./compare.js";
 
 export function compareEvidence(
   before: unknown,
@@ -162,4 +166,68 @@ export function suggestEvidenceChecks(
     });
   }
   return suggestions;
+}
+
+export type DiffDirection = "improved" | "regressed" | "mixed" | "unchanged";
+
+/** Agent Diff 2.0: privacy-safe comparison summary with direction, transitions, and strictly evidenced metrics. */
+export function compareEvidenceDetailed(
+  before: unknown,
+  after: unknown,
+  options: {
+    contract?: unknown | undefined;
+    pricing?: CostPricingSchedule | undefined;
+  } = {},
+) {
+  const base = compareEvidence(before, after, options.contract);
+  const metrics = compareFixtureMetrics(before, after, options.pricing);
+
+  let fixedChecks = 0;
+  let regressedChecks = 0;
+  let direction: DiffDirection = "unchanged";
+
+  if (base.assessment) {
+    for (const check of base.assessment.checks) {
+      if (!check.before && check.after) fixedChecks += 1;
+      if (check.before && !check.after) regressedChecks += 1;
+    }
+    if (fixedChecks > 0 && regressedChecks === 0) direction = "improved";
+    else if (regressedChecks > 0 && fixedChecks === 0) direction = "regressed";
+    else if (fixedChecks > 0 && regressedChecks > 0) direction = "mixed";
+  } else if (metrics.deltas.errorCount < 0) {
+    direction = "improved";
+  } else if (metrics.deltas.errorCount > 0) {
+    direction = "regressed";
+  } else if (base.events.length > 0 || base.finalStateChanged) {
+    direction = "mixed";
+  }
+
+  return {
+    format: "glitchmuseum-comparison-v2" as const,
+    direction,
+    exhibitId: base.exhibitId,
+    initialStateChanged: base.initialStateChanged,
+    finalStateChanged: base.finalStateChanged,
+    summary: {
+      eventDifferences: base.events.length,
+      fixedChecks,
+      regressedChecks,
+      errorDelta: metrics.deltas.errorCount,
+      toolCallDelta: metrics.deltas.toolCallCount,
+    },
+    metrics,
+    events: base.events,
+    ...(base.assessment && {
+      assessment: {
+        before: base.assessment.before,
+        after: base.assessment.after,
+        checks: base.assessment.checks.map((c, index) => ({
+          number: index + 1,
+          operator: c.operator,
+          before: c.before,
+          after: c.after,
+        })),
+      },
+    }),
+  };
 }

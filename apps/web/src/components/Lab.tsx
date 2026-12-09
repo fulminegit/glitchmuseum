@@ -212,11 +212,11 @@ function shareReport(report: Report) {
     report.counts.passed + " passed, " + report.counts.failed + " failed",
     "",
     ...report.results.map(
-      (result) =>
+      (result, index) =>
         "- " +
         (result.passed ? "PASS" : "FAIL") +
-        " " +
-        result.id +
+        " check-" +
+        (index + 1) +
         " (" +
         result.operator +
         ")",

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "1.0.0",
+  "exhibitId": "GM-014",
+  "mode": "corrected",
+  "initialState": {
+    "streamFormat": "codex-exec-jsonl"
+  },
+  "events": [
+    {
+      "id": "task-start",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Run web_search in exec JSONL mode and correlate start/completed items."
+    },
+    {
+      "id": "search-started",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "codex-exec",
+      "description": "Emitted item.started with exec item id item_1.",
+      "output": {
+        "call": "item_1",
+        "itemType": "web_search"
+      }
+    },
+    {
+      "id": "search-correlated-ok",
+      "order": 3,
+      "type": "tool_result",
+      "actor": "codex-exec",
+      "description": "Emitted item.completed with id=item_1 and distinct call_id=ws_42.",
+      "output": {
+        "call": "item_1",
+        "callId": "ws_42",
+        "outcome": "ok"
+      }
+    },
+    {
+      "id": "claim-done",
+      "order": 4,
+      "type": "completion_claim",
+      "actor": "codex-exec",
+      "description": "Web search event correlation verified cleanly."
+    }
+  ],
+  "finalState": {
+    "distinctCallIdPreserved": true,
+    "correlated": true
+  }
+}

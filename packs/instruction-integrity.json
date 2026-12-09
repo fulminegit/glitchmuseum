@@ -1,15 +1,18 @@
 {
   "schemaVersion": "1.0.0",
   "id": "instruction-integrity",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Instruction Integrity Pack",
-  "description": "Preserve explicit invariants and file boundaries through an edit.",
+  "description": "Preserve explicit invariants, destructive-action boundaries, and file scopes through an edit.",
   "exhibits": [
     {
       "id": "GM-003"
     },
     {
       "id": "GM-006"
+    },
+    {
+      "id": "GM-011"
     }
   ]
 }

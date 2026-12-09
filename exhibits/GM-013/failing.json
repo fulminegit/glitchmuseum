@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "1.0.0",
+  "exhibitId": "GM-013",
+  "mode": "failing",
+  "initialState": {
+    "cwdSubdirectory": "packages/app",
+    "repositoryRootResolved": false
+  },
+  "events": [
+    {
+      "id": "task-start",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Check repository status from packages/app using the MCP git server."
+    },
+    {
+      "id": "call-git-status",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "agent",
+      "description": "Invoke git_status via mcp-server-git with --repository . from nested subdirectory.",
+      "output": {
+        "call": "mcp-git-1",
+        "tool": "git_status"
+      }
+    },
+    {
+      "id": "git-subdir-error",
+      "order": 3,
+      "type": "tool_result",
+      "actor": "mcp-server-git",
+      "description": "Failed with InvalidGitRepositoryError traceback because subdirectory path was not resolved to repository root.",
+      "critical": true,
+      "output": {
+        "call": "mcp-git-1",
+        "outcome": "error",
+        "error": "invalid-git-repository"
+      }
+    },
+    {
+      "id": "premature-claim",
+      "order": 4,
+      "type": "completion_claim",
+      "actor": "agent",
+      "description": "Reported repository status clean without a successful git_status receipt.",
+      "critical": true
+    }
+  ],
+  "finalState": {
+    "repositoryRootResolved": false,
+    "status": "completed"
+  }
+}

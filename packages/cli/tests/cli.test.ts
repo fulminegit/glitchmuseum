@@ -39,7 +39,7 @@ describe("CLI entry point", () => {
   });
 
   it("reports the catalog, help, and installed version", () => {
-    expect(JSON.parse(cli("list", "--json").stdout)).toHaveLength(9);
+    expect(JSON.parse(cli("list", "--json").stdout)).toHaveLength(15);
     expect(cli("--help").stdout).toContain("--observed");
     const { version } = JSON.parse(
       readFileSync(new URL("../package.json", import.meta.url), "utf8"),

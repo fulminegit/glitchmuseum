@@ -52,3 +52,7 @@ A report also hashes the exact fixture it evaluated, so observed evidence can di
 ## Compatibility
 
 Readers support the exact v1.0.0 schema version and reject unknown versions and unknown contract fields. Publish a new schema and an explicit compatibility update before accepting another version. Old fixtures retain their version. Use a migration to preserve stable IDs and acknowledge any changed fingerprints.
+
+### Passing verification receipts in v0.4.0
+
+A selector may include `"verification": "passed"` to require an explicit successful test or assertion receipt. All supplied status, pass and exit-code fields must agree. Older evaluators reject contracts using this optional selector. Existing contracts keep their original fingerprints and semantics.

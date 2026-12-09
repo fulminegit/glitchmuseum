@@ -10,9 +10,10 @@ export function ExhibitCard({
   exhibit: Exhibit;
   headingLevel?: 2 | 3;
 }) {
+  const isIncident = exhibit.sourceType === "documented-incident";
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
-    <article className="exhibit-card">
+    <article className={isIncident ? "exhibit-card is-incident" : "exhibit-card"}>
       <div className="card-index">
         <span>{exhibit.id}</span>
         <span className={"severity " + exhibit.severity}>
@@ -23,14 +24,16 @@ export function ExhibitCard({
         <p className="card-category">{exhibit.category}</p>
         <Heading className="card-title">
           <Link to={exhibitRoute(exhibit)}>
-            {exhibit.title}
-            <ArrowUpRight size={19} aria-hidden="true" />
+            <span>{exhibit.title}</span>
+            <ArrowUpRight size={17} aria-hidden="true" />
           </Link>
         </Heading>
         <p>{exhibit.summary}</p>
       </div>
       <div className="card-footer">
-        <span>{provenance[exhibit.sourceType]}</span>
+        <span className={isIncident ? "provenance-tag incident" : "provenance-tag"}>
+          {provenance[exhibit.sourceType]}
+        </span>
         <span>{verification[exhibit.verificationStatus]}</span>
       </div>
     </article>

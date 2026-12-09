@@ -4,7 +4,7 @@
   "displayName": "GlitchMuseum",
   "icon": "icon.png",
   "description": "Validate GlitchSpec contracts and inspect offline regression results.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "glitchmuseum",
   "license": "Apache-2.0",
   "homepage": "https://glitchmuseum.eu/",
@@ -50,6 +50,10 @@
       {
         "command": "glitchmuseum.verify",
         "title": "GlitchMuseum: Verify Recorded Evidence"
+      },
+      {
+        "command": "glitchmuseum.analyzeTrace",
+        "title": "GlitchMuseum: Analyze Trace Anomalies & Safety"
       }
     ]
   },
@@ -58,7 +62,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "glitchmuseum-core": "0.3.0"
+    "glitchmuseum-core": "0.4.0"
   },
   "devDependencies": {
     "@types/vscode": "1.100.0",

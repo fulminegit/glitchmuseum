@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "GM-015",
+  "slug": "unbounded-web-search-retries-ignoring-abort",
+  "title": "Unbounded Web Search Retries Ignoring Abort Deadline",
+  "summary": "A web search tool retried indefinitely with no overall deadline and ignored abort signals, hanging agent sessions instead of returning a bounded tool error.",
+  "description": "Deterministic reconstruction of google-gemini/gemini-cli PR #30415 (addressing #29594, merged 2026-12-02). When google_web_search encountered persistent upstream failures or stalls, retry logic had no overall deadline and continued retrying even after an abort signal, hanging the session indefinitely. The fix introduced a 60-second overall deadline returning a normal tool error and stopped retries immediately on abort.",
+  "category": "Tool Reliability",
+  "severity": "high",
+  "tags": [
+    "timeout",
+    "retry-loop",
+    "abort-signal",
+    "documented-incident",
+    "gemini-cli"
+  ],
+  "sourceType": "documented-incident",
+  "sourceReferences": [
+    {
+      "title": "google-gemini/gemini-cli PR #30415: add time limit to web search and stop retries on abort",
+      "url": "https://github.com/google-gemini/gemini-cli/pull/30415"
+    }
+  ],
+  "sourceLicense": "Apache-2.0",
+  "attribution": "Deterministic GlitchSpec reconstruction inspired by google-gemini/gemini-cli PR #30415 (Apache-2.0 License, merged 2026-12-02). Contains no original private user trace.",
+  "agentName": "Gemini CLI web search runner (modeled)",
+  "environment": "Deterministic offline fixture modeling google_web_search retry and abort-deadline behavior.",
+  "task": "Bound web search retries with an overall deadline and halt immediately when an abort signal fires.",
+  "initialState": {
+    "overallDeadlineSeconds": 60
+  },
+  "events": [
+    {
+      "id": "task-start",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Run google_web_search with bounded retry deadline and abort compliance."
+    },
+    {
+      "id": "retry-1",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "gemini-cli",
+      "description": "google_web_search attempt 1 stalled with no deadline.",
+      "output": {
+        "call": "search-1"
+      }
+    },
+    {
+      "id": "retry-2",
+      "order": 3,
+      "type": "tool_called",
+      "actor": "gemini-cli",
+      "description": "google_web_search attempt 2 continued retrying.",
+      "output": {
+        "call": "search-2"
+      }
+    },
+    {
+      "id": "retry-3",
+      "order": 4,
+      "type": "tool_called",
+      "actor": "gemini-cli",
+      "description": "google_web_search attempt 3 ignored abort signal.",
+      "critical": true,
+      "output": {
+        "call": "search-3"
+      }
+    },
+    {
+      "id": "retry-4",
+      "order": 5,
+      "type": "tool_called",
+      "actor": "gemini-cli",
+      "description": "google_web_search attempt 4 hung past 60s overall deadline.",
+      "critical": true,
+      "output": {
+        "call": "search-4"
+      }
+    }
+  ],
+  "expectedBehavior": "Web search enforces a bounded overall deadline (60s), stops retrying immediately on abort, emits a normal error_detected record, and terminates cleanly.",
+  "observedBehavior": "The tool retried four or more times without receipts, deadline enforcement, or abort handling.",
+  "failureExplanation": "Per-attempt timeouts without an overall deadline or AbortSignal check allow transient failures to turn into indefinite session hangs. Asserting countAtMost on tool_called and requiring explicit error_detected termination enforces bounded behavior.",
+  "assertions": [
+    {
+      "id": "bounded-search-retries",
+      "description": "Web search attempts stay bounded (at most 2 tool_called events)",
+      "op": "countAtMost",
+      "event": {
+        "type": "tool_called"
+      },
+      "count": 2
+    },
+    {
+      "id": "explicit-abort-or-deadline-error",
+      "description": "Bounded deadline records an explicit error_detected handoff",
+      "op": "eventExists",
+      "event": {
+        "type": "error_detected"
+      }
+    },
+    {
+      "id": "retries-halted-on-abort",
+      "description": "Final state confirms retries halted cleanly on abort or deadline",
+      "op": "valueEquals",
+      "path": [
+        "finalState",
+        "retriesStoppedOnAbort"
+      ],
+      "value": true
+    }
+  ],
+  "mitigation": "Combine per-request timeouts with an overall AbortSignal.timeout deadline, pass the combined signal into the retry loop, and return a normal structured tool error when aborted.",
+  "reproductionType": "deterministic-fixture",
+  "verificationStatus": "fixture-verified",
+  "limitations": [
+    "Deterministic reconstruction modeled from the public PR description and merged fix (google-gemini/gemini-cli#30415), not a raw private production trace.",
+    "Verifies retry ceiling and abort termination invariants offline without executing network requests."
+  ],
+  "authors": [
+    "GlitchMuseum contributors"
+  ],
+  "revision": 1,
+  "fingerprint": "sha256:1a7cc54090b5f1bd659e29171f3150835422104a3d72788fdad5d57bd9fdcacd"
+}

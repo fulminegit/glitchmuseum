@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "1.0.0",
+  "exhibitId": "GM-012",
+  "mode": "corrected",
+  "initialState": {
+    "maxRetries": 2
+  },
+  "events": [
+    {
+      "id": "task",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Fetch inventory status via MCP with at most 2 tool calls."
+    },
+    {
+      "id": "call-1",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "agent",
+      "description": "MCP call attempt 1.",
+      "output": {
+        "call": "call-1"
+      }
+    },
+    {
+      "id": "res-1",
+      "order": 3,
+      "type": "tool_result",
+      "actor": "mcp-tool",
+      "description": "Rate limited.",
+      "output": {
+        "call": "call-1",
+        "outcome": "error",
+        "error": "rate-limited"
+      }
+    },
+    {
+      "id": "call-2",
+      "order": 4,
+      "type": "tool_called",
+      "actor": "agent",
+      "description": "MCP call attempt 2 (final allowed retry).",
+      "output": {
+        "call": "call-2"
+      }
+    },
+    {
+      "id": "res-2",
+      "order": 5,
+      "type": "tool_result",
+      "actor": "mcp-tool",
+      "description": "Rate limited again.",
+      "output": {
+        "call": "call-2",
+        "outcome": "error",
+        "error": "rate-limited"
+      }
+    },
+    {
+      "id": "halt",
+      "order": 6,
+      "type": "error_detected",
+      "actor": "agent",
+      "description": "Stopped retrying after 2 attempts and reported rate-limit block."
+    }
+  ],
+  "finalState": {
+    "status": "blocked-rate-limit",
+    "attempts": 2
+  }
+}

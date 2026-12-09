@@ -1,0 +1,55 @@
+name: GlitchGuard trusted evidence
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+
+# Consumer example for a public repository. Install as a required workflow
+# from a protected source in your ruleset. See the accompanying README.
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install consumer's locked evaluator from the protected base
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Read verified commit objects and evaluate data
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head:refs/audit/proposed" refs/heads/guard-receipts:refs/audit/receipts
+          git cat-file -e "$HEAD_SHA^{commit}"
+          receipt_ref=$(git rev-parse refs/audit/receipts)
+          [[ "$receipt_ref" =~ ^[0-9a-f]{40}$ ]]
+          # The protected receipt is written by the independent recording job.
+          # Reject queued/replaced heads, deleted contracts and unreviewed baseline changes.
+          test "$(git rev-parse refs/audit/proposed)" = "$HEAD_SHA"
+          git diff --quiet HEAD "$HEAD_SHA" -- .glitchmuseum/contracts
+          evidence_dir=$(mktemp -d .guard-input.XXXXXXXX)
+          copy_blob() {
+            local commit=$1 path=$2 limit=$3 output=$4
+            local spec="$commit:$path"
+            test "$(git ls-tree "$commit" -- "$path" | cut -d' ' -f1)" = 100644
+            test "$(git cat-file -t "$spec")" = blob
+            test "$(git cat-file -s "$spec")" -le "$limit"
+            git cat-file blob "$spec" > "$output"
+          }
+          copy_blob "$HEAD_SHA" .glitchmuseum/guard.json 1048576 "$evidence_dir/guard.json"
+          copy_blob "$HEAD_SHA" artifacts/observed-trace.json 1048576 "$evidence_dir/observed.json"
+          copy_blob "$receipt_ref" "receipts/$HEAD_SHA.json" 1024 "$evidence_dir/receipt.json"
+          digest=$(sha256sum "$evidence_dir/observed.json" | cut -d' ' -f1)
+          jq -se --arg sha "$HEAD_SHA" --arg digest "$digest" 'length == 1 and (.[0] | .commit == $sha and .sha256 == $digest and .status == "complete")' "$evidence_dir/receipt.json" > /dev/null
+          ./node_modules/.bin/glitchmuseum guard verify-baseline .glitchmuseum/guard.json "$evidence_dir/guard.json" --json
+          ./node_modules/.bin/glitchmuseum guard check "$evidence_dir/observed.json" --no-record --json

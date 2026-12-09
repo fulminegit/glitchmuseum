@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from importlib import metadata as _metadata
 import json
 from pathlib import Path
 import shutil
 import subprocess
 from typing import Any
+
+try:
+    __version__ = _metadata.version("glitchmuseum")
+except _metadata.PackageNotFoundError:
+    __version__ = "0.4.0"
 
 
 class GlitchMuseum:
@@ -47,7 +53,66 @@ class GlitchMuseum:
     def compare(
         self, before: dict[str, Any], after: dict[str, Any], *, bundle: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        fields = {"before": before, "after": after}
+        fields: dict[str, Any] = {"before": before, "after": after}
         if bundle is not None:
             fields["bundle"] = bundle
         return self._exchange("compare", **fields)
+
+    def compare_detailed(
+        self, before: dict[str, Any], after: dict[str, Any], *, bundle: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        fields: dict[str, Any] = {"before": before, "after": after}
+        if bundle is not None:
+            fields["bundle"] = bundle
+        return self._exchange("compare_detailed", **fields)
+
+    def analyze_anomalies(self, fixture: dict[str, Any]) -> dict[str, Any]:
+        return self._exchange("analyze_anomalies", fixture=fixture)
+
+    def analyze_safety(self, fixture: dict[str, Any]) -> dict[str, Any]:
+        return self._exchange("analyze_safety", fixture=fixture)
+
+    def synthesize(
+        self,
+        failing: dict[str, Any],
+        *,
+        corrected: dict[str, Any] | None = None,
+        corrected_provenance: dict[str, Any] | None = None,
+        exhibit_id: str | None = None,
+    ) -> dict[str, Any]:
+        fields: dict[str, Any] = {"failing": failing}
+        if corrected is not None:
+            fields["corrected"] = corrected
+        if corrected_provenance is not None:
+            fields["correctedProvenance"] = corrected_provenance
+        if exhibit_id is not None:
+            fields["exhibitId"] = exhibit_id
+        return self._exchange("synthesize", **fields)
+
+    def import_universal(
+        self, text: str, exhibit_id: str, *, fmt: str = "auto"
+    ) -> dict[str, Any]:
+        return self._exchange(
+            "import_universal", text=text, exhibitId=exhibit_id, format=fmt
+        )
+
+    def guard_check(
+        self, contracts: list[dict[str, Any]], fixture: dict[str, Any]
+    ) -> dict[str, Any]:
+        return self._exchange("guard_check", contracts=contracts, fixture=fixture)
+
+    def guard_verify_baseline(
+        self, trusted: list[dict[str, Any]], proposed: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        return self._exchange(
+            "guard_verify_baseline", trusted=trusted, proposed=proposed
+        )
+
+    def independent_benchmark(self) -> dict[str, Any]:
+        return self._exchange("independent_benchmark")
+
+    def eval_corpus(self) -> dict[str, Any]:
+        return self._exchange("eval_corpus")
+
+    def contract_quality(self, bundle: dict[str, Any]) -> dict[str, Any]:
+        return self._exchange("contract_quality", bundle=bundle)

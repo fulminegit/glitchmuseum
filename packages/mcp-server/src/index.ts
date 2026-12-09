@@ -4,11 +4,17 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import {
+  analyzeActionSafety,
+  analyzeFixtureAnomalies,
   compareEvidence,
+  evaluateGuardBaseline,
   parseJson,
   runAssertions,
-  validateBundle,
+  summarizeGuardReport,
+  summarizeSafetyReport,
   suggestEvidenceChecks,
+  synthesizeRegressionContract,
+  validateBundle,
 } from "glitchmuseum-core";
 import type { Bundle } from "glitchmuseum-core";
 
@@ -133,6 +139,119 @@ serveStdio(() => {
     },
     async ({ before, after }) =>
       checked(() => suggestEvidenceChecks(parseJson(before), parseJson(after))),
+  );
+  server.registerTool(
+    "analyze_anomalies",
+    {
+      description:
+        "Run deterministic Sentinel anomaly detection on a supplied fixture. Returns privacy-safe counts and anomaly categories.",
+      inputSchema: z.strictObject({ fixture: jsonText }),
+      annotations,
+    },
+    async ({ fixture }) =>
+      checked(() => {
+        const analysis = analyzeFixtureAnomalies(parseJson(fixture));
+        return {
+          format: analysis.format,
+          exhibitId: analysis.exhibitId,
+          status: analysis.status,
+          counts: analysis.counts,
+          anomalies: analysis.anomalies.map((a, index) => ({
+            number: index + 1,
+            category: a.category,
+            classification: a.classification,
+            severity: a.severity,
+            evidenceCount: a.evidenceEventIds.length,
+          })),
+          safety: summarizeSafetyReport(analysis.safety),
+        };
+      }),
+  );
+  server.registerTool(
+    "analyze_safety",
+    {
+      description:
+        "Run post-hoc Action Safety analysis on a supplied fixture. Returns allowlisted severity counts without raw payloads.",
+      inputSchema: z.strictObject({ fixture: jsonText }),
+      annotations,
+    },
+    async ({ fixture }) =>
+      checked(() => summarizeSafetyReport(analyzeActionSafety(parseJson(fixture)))),
+  );
+  server.registerTool(
+    "synthesize_contract",
+    {
+      description:
+        "Synthesize a GlitchSpec regression contract from a failing fixture and return FAIL/PASS verification summary.",
+      inputSchema: z.strictObject({
+        failing: jsonText,
+        corrected: jsonText.optional(),
+        correctedProvenance: z
+          .enum(["manual-user-fixture", "documented-observed-run"])
+          .optional(),
+        exhibitId: z.string().regex(/^GM-[0-9]{3,8}$/).optional(),
+      }),
+      annotations,
+    },
+    async ({ failing, corrected, correctedProvenance, exhibitId }) =>
+      checked(() => {
+        const synth = synthesizeRegressionContract(parseJson(failing), {
+          exhibitId,
+          correctedFixture: corrected ? parseJson(corrected) : undefined,
+          ...(correctedProvenance && {
+            correctedProvenance: { source: correctedProvenance },
+          }),
+        });
+        return {
+          format: synth.format,
+          exhibitId: synth.exhibitId,
+          ruleCount: synth.rules.length,
+          proofValid: synth.verification.proofValid,
+          correctionProvenance: synth.verification.correctionProvenance,
+          evidenceOrigin: synth.verification.evidenceOrigin,
+          integrityStatus: synth.verification.integrityStatus,
+          authenticityStatus: synth.verification.authenticityStatus,
+          validationScope: synth.verification.validationScope,
+          verificationTier: synth.verification.verificationTier,
+          verificationNote: synth.verification.verificationNote,
+          contractQualityStatus: synth.contractQuality.status,
+          mutationKillRate: synth.contractQuality.mutationTesting.killRate,
+          level1StructuralValid: synth.verification.level1StructuralValid,
+          level2SyntheticTwinVerified: synth.verification.level2SyntheticTwinVerified,
+          level3IndependentObservedVerified:
+            synth.verification.level3IndependentObservedVerified,
+          failingVerdict: synth.verification.failing.status,
+          correctedVerdict: synth.verification.corrected.status,
+          fingerprint: synth.bundle.exhibit.fingerprint,
+          rules: synth.rules.map((r, index) => ({
+            number: index + 1,
+            category: r.category,
+            classification: r.classification,
+            operator: r.assertion.op,
+          })),
+        };
+      }),
+  );
+  server.registerTool(
+    "guard_check",
+    {
+      description:
+        "Evaluate an observed fixture against one or more approved baseline contract bundles. Returns a privacy-safe allowlisted GlitchGuard summary.",
+      inputSchema: z.strictObject({
+        contracts: z.array(jsonText).min(1).max(32),
+        fixture: jsonText,
+      }),
+      annotations,
+    },
+    async ({ contracts, fixture }) =>
+      checked(() =>
+        summarizeGuardReport(
+          evaluateGuardBaseline(
+            contracts.map((c) => parseJson(c)),
+            parseJson(fixture),
+          ),
+        ),
+      ),
   );
   return server;
 });

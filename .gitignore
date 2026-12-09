@@ -10,3 +10,7 @@ test-results/
 *.tgz
 .env*
 /private/
+__pycache__/
+*.pyc
+*.egg-info/
+.glitchmuseum/

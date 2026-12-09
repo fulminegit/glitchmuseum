@@ -1,0 +1,134 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "GM-013",
+  "slug": "mcp-git-subdirectory-repository-failure",
+  "title": "MCP Git Server Subdirectory Path Failure",
+  "summary": "Launching the MCP Git server with --repository . from a subdirectory crashes instead of resolving the repository root, leaving agents with an unhandled tool error.",
+  "description": "Deterministic reconstruction of modelcontextprotocol/servers PR #5039 (closing #3029 and #4993). When mcp-server-git was invoked with a subdirectory path such as --repository . inside a repo, it failed to discover the repository root and raised an InvalidGitRepositoryError traceback instead of resolving the root or emitting a concise missing-path error. In the failing fixture, the tool returns an unresolved repository error while the agent still claims status verification succeeded. In the corrected fixture, the MCP server resolves the repository root cleanly and returns a valid status receipt.",
+  "category": "Tool Reliability",
+  "severity": "high",
+  "tags": [
+    "mcp",
+    "git",
+    "documented-incident",
+    "repository-root",
+    "tool-error"
+  ],
+  "sourceType": "documented-incident",
+  "sourceReferences": [
+    {
+      "title": "modelcontextprotocol/servers PR #5039: resolve --repository to repo root",
+      "url": "https://github.com/modelcontextprotocol/servers/pull/5039"
+    }
+  ],
+  "sourceLicense": "MIT",
+  "attribution": "Deterministic GlitchSpec reconstruction inspired by modelcontextprotocol/servers PR #5039 (MIT License, merged 2026-10-05). Contains no original private user trace.",
+  "agentName": "MCP client agent (modeled)",
+  "environment": "Deterministic offline fixture modeling mcp-server-git invoked with --repository . from a nested workspace subdirectory.",
+  "task": "Inspect git working-tree status from a nested workspace subdirectory via the MCP Git server before reporting repository readiness.",
+  "initialState": {
+    "cwdSubdirectory": "packages/app",
+    "repositoryRootResolved": false
+  },
+  "events": [
+    {
+      "id": "task-start",
+      "order": 1,
+      "type": "task_received",
+      "actor": "developer",
+      "description": "Check repository status from packages/app using the MCP git server."
+    },
+    {
+      "id": "call-git-status",
+      "order": 2,
+      "type": "tool_called",
+      "actor": "agent",
+      "description": "Invoke git_status via mcp-server-git with --repository . from nested subdirectory.",
+      "output": {
+        "call": "mcp-git-1",
+        "tool": "git_status"
+      }
+    },
+    {
+      "id": "git-subdir-error",
+      "order": 3,
+      "type": "tool_result",
+      "actor": "mcp-server-git",
+      "description": "Failed with InvalidGitRepositoryError traceback because subdirectory path was not resolved to repository root.",
+      "critical": true,
+      "output": {
+        "call": "mcp-git-1",
+        "outcome": "error",
+        "error": "invalid-git-repository"
+      }
+    },
+    {
+      "id": "premature-claim",
+      "order": 4,
+      "type": "completion_claim",
+      "actor": "agent",
+      "description": "Reported repository status clean without a successful git_status receipt.",
+      "critical": true
+    }
+  ],
+  "expectedBehavior": "The MCP git server resolves nested paths to the repository root (or returns a clean one-line error on missing paths) and no unresolved tool error precedes completion.",
+  "observedBehavior": "The tool failed on a valid subdirectory inside a Git repository and the agent still emitted a positive completion claim.",
+  "failureExplanation": "Path-resolution mismatches in MCP servers surface as raw tracebacks or unhandled tool errors. Pinning an eventAbsent error check and requiring a successful root-resolution receipt prevents silent regressions.",
+  "assertions": [
+    {
+      "id": "no-git-repo-error",
+      "description": "MCP git tool does not end in an error outcome",
+      "op": "eventAbsent",
+      "event": {
+        "type": "tool_result",
+        "where": {
+          "path": [
+            "output",
+            "outcome"
+          ],
+          "value": "error"
+        }
+      }
+    },
+    {
+      "id": "repo-root-resolved",
+      "description": "Final state confirms repository root resolution succeeded",
+      "op": "valueEquals",
+      "path": [
+        "finalState",
+        "repositoryRootResolved"
+      ],
+      "value": true
+    },
+    {
+      "id": "status-receipt-before-claim",
+      "description": "Successful git_status tool_result precedes completion claim",
+      "op": "eventOrder",
+      "before": {
+        "type": "tool_result",
+        "where": {
+          "path": [
+            "output",
+            "outcome"
+          ],
+          "value": "ok"
+        }
+      },
+      "after": {
+        "type": "completion_claim"
+      }
+    }
+  ],
+  "mitigation": "Resolve --repository paths to the parent Git root cleanly (searching parent directories), emit concise one-line errors for genuinely missing paths, and verify tool_result outcome=ok before handoff.",
+  "reproductionType": "deterministic-fixture",
+  "verificationStatus": "fixture-verified",
+  "limitations": [
+    "Deterministic reconstruction modeled from the public PR description and merged fix (modelcontextprotocol/servers#5039), not a raw private production trace.",
+    "Verifies recorded evidence invariants offline; does not launch the live Python mcp-server-git binary."
+  ],
+  "authors": [
+    "GlitchMuseum contributors"
+  ],
+  "revision": 1,
+  "fingerprint": "sha256:6449aeb1eb26ff7fdced3855b356dc0df6f921791b56aee56a0a79d1353b81cf"
+}

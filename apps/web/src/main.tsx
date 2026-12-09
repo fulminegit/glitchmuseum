@@ -1,6 +1,7 @@
+import { discardDiffHandoff } from "./lib/workspaceBridge";
 import { lazy, StrictMode, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowUpRight, Github, Search } from "lucide-react";
+import { ArrowUpRight, Github, Moon, Search, Sun } from "lucide-react";
 import {
   HashRouter,
   Link,
@@ -18,6 +19,7 @@ import { repositoryUrl } from "./lib/catalog";
 import "./styles.css";
 
 const SiteSearch = lazy(() => import("./components/SiteSearch"));
+const Sentinel = lazy(() => import("./pages/Sentinel"));
 const Museum = lazy(() =>
   import("./pages/Museum").then(({ Museum }) => ({ default: Museum })),
 );
@@ -56,11 +58,27 @@ const Activity = lazy(() =>
   import("./pages/Portal").then(({ Activity }) => ({ default: Activity })),
 );
 const studio = (
-  <Suspense fallback={<p role="status">Loading Studio…</p>}>
+  <Suspense
+    fallback={
+      <p className="shell route-loading" role="status">
+        Loading Studio…
+      </p>
+    }
+  >
     <Builder />
   </Suspense>
 );
 const mark = import.meta.env.BASE_URL + "mark.svg";
+
+function initialTheme(): "dark" | "light" {
+  try {
+    const saved = window.localStorage.getItem("gm-theme");
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Ignore storage restriction
+  }
+  return "dark";
+}
 
 function Brand() {
   return (
@@ -75,7 +93,21 @@ function Brand() {
 
 function App() {
   const location = useLocation();
+  useEffect(() => {
+    if (location.pathname !== "/studio/compare") discardDiffHandoff();
+  }, [location.key, location.pathname]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">(initialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("gm-theme", theme);
+    } catch {
+      // Ignore storage restriction
+    }
+  }, [theme]);
+
   useEffect(() => {
     function openSearch(event: globalThis.KeyboardEvent) {
       if (
@@ -117,6 +149,7 @@ function App() {
           <Brand />
           <nav aria-label="Main navigation">
             <NavLink to="/museum">Museum</NavLink>
+            <NavLink to="/sentinel">Sentinel</NavLink>
             <NavLink
               to="/studio"
               end
@@ -140,8 +173,26 @@ function App() {
               aria-keyshortcuts="Control+K Meta+K"
               onClick={() => setSearchOpen(true)}
             >
-              <Search size={17} aria-hidden="true" />
+              <Search size={16} aria-hidden="true" />
               <span>Search</span>
+              <kbd className="kbd-hint" aria-hidden="true">
+                Ctrl K
+              </kbd>
+            </button>
+            <button
+              type="button"
+              className="header-search theme-toggle"
+              aria-label={
+                theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+              }
+              aria-pressed={theme === "light"}
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            >
+              {theme === "dark" ? (
+                <Sun size={16} aria-hidden="true" />
+              ) : (
+                <Moon size={16} aria-hidden="true" />
+              )}
             </button>
             {repositoryUrl ? (
               <a
@@ -184,12 +235,32 @@ function App() {
             <Route path="/" element={<Home />} />
             <Route path="/museum" element={<Museum />} />
             <Route path="/museum/:slug" element={<Exhibit />} />
+            <Route
+              path="/sentinel"
+              element={
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading Sentinel…
+                    </p>
+                  }
+                >
+                  <Sentinel />
+                </Suspense>
+              }
+            />
             <Route path="/studio" element={studio} />
             <Route path="/builder" element={studio} />
             <Route
               path="/studio/compare"
               element={
-                <Suspense fallback={<p role="status">Loading Agent Diff…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading Agent Diff…
+                    </p>
+                  }
+                >
                   <Compare />
                 </Suspense>
               }
@@ -197,7 +268,13 @@ function App() {
             <Route
               path="/lab"
               element={
-                <Suspense fallback={<p role="status">Loading Lab…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading Lab…
+                    </p>
+                  }
+                >
                   <Demo />
                 </Suspense>
               }
@@ -205,7 +282,13 @@ function App() {
             <Route
               path="/lab/chaos"
               element={
-                <Suspense fallback={<p role="status">Loading scenarios…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading scenarios…
+                    </p>
+                  }
+                >
                   <Chaos />
                 </Suspense>
               }
@@ -213,7 +296,13 @@ function App() {
             <Route
               path="/lab/benchmark"
               element={
-                <Suspense fallback={<p role="status">Loading benchmark…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading benchmark…
+                    </p>
+                  }
+                >
                   <Benchmark />
                 </Suspense>
               }
@@ -223,7 +312,11 @@ function App() {
               path="/docs"
               element={
                 <Suspense
-                  fallback={<p role="status">Loading documentation…</p>}
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading documentation…
+                    </p>
+                  }
                 >
                   <Portal />
                 </Suspense>
@@ -232,7 +325,13 @@ function App() {
             <Route
               path="/registry"
               element={
-                <Suspense fallback={<p role="status">Loading registry…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading registry…
+                    </p>
+                  }
+                >
                   <Registry />
                 </Suspense>
               }
@@ -240,7 +339,13 @@ function App() {
             <Route
               path="/activity"
               element={
-                <Suspense fallback={<p role="status">Loading activity…</p>}>
+                <Suspense
+                  fallback={
+                    <p className="shell route-loading" role="status">
+                      Loading activity…
+                    </p>
+                  }
+                >
                   <Activity />
                 </Suspense>
               }
@@ -253,25 +358,50 @@ function App() {
         </Suspense>
       </main>
       <footer className="site-footer">
-        <div className="shell footer-layout">
-          <div>
+        <div className="shell footer-grid">
+          <div className="footer-brand">
             <Brand />
-            <p>Local tools for testing recorded agent evidence.</p>
+            <p>
+              Open-source, local-first regression testing for AI agent evidence.
+              Runs offline with zero paid APIs.
+            </p>
+            <p className="footer-license">
+              Apache-2.0 software &amp; schemas · CC BY 4.0 exhibits &amp; docs
+            </p>
           </div>
-          <nav aria-label="Footer navigation">
-            <Link to="/museum">Museum</Link>
-            <Link to="/toolkit">Toolkit</Link>
-            <Link to="/contribute">Contribute</Link>
-            {import.meta.env.PROD && (
-              <a href={import.meta.env.BASE_URL + "third-party-licenses.txt"}>
-                Licenses
-              </a>
-            )}
-            {repositoryUrl && (
-              <a href={repositoryUrl}>
-                GitHub <ArrowUpRight size={14} />
-              </a>
-            )}
+          <nav className="footer-columns" aria-label="Footer navigation">
+            <div className="footer-col">
+              <p className="footer-col-title">Platform</p>
+              <Link to="/museum">Museum</Link>
+              <Link to="/sentinel">Sentinel</Link>
+              <Link to="/studio">Studio</Link>
+              <Link to="/studio/compare">Agent Diff</Link>
+              <Link to="/lab">Failure-to-Fix Lab</Link>
+            </div>
+            <div className="footer-col">
+              <p className="footer-col-title">Developers</p>
+              <Link to="/docs">Documentation</Link>
+              <Link to="/toolkit">Toolkit &amp; SDKs</Link>
+              <Link to="/spec">GlitchSpec 1.0.0</Link>
+              <Link to="/packs">Glitch Packs</Link>
+              <Link to="/lab/benchmark">Benchmark Lab</Link>
+            </div>
+            <div className="footer-col">
+              <p className="footer-col-title">Project</p>
+              <Link to="/registry">Fixture Registry</Link>
+              <Link to="/lab/chaos">MCP Chaos Lab</Link>
+              <Link to="/contribute">Contribute</Link>
+              {import.meta.env.PROD && (
+                <a href={import.meta.env.BASE_URL + "third-party-licenses.txt"}>
+                  Licenses
+                </a>
+              )}
+              {repositoryUrl && (
+                <a href={repositoryUrl}>
+                  GitHub <ArrowUpRight size={13} aria-hidden="true" />
+                </a>
+              )}
+            </div>
           </nav>
         </div>
       </footer>

@@ -1,12 +1,15 @@
 import * as vscode from "vscode";
 import {
+  analyzeFixtureAnomalies,
   importOtlpTools,
   importTrace,
+  importUniversalTrace,
   traceFormats,
   maxJsonBytes,
   maxPackBytes,
   parseJson,
   runAssertions,
+  summarizeSafetyReport,
   validateBundle,
   validateFixture,
 } from "glitchmuseum-core";
@@ -152,16 +155,16 @@ export function activate(context: vscode.ExtensionContext) {
       "glitchmuseum.validate",
       handle(async () => {
         const current = vscode.window.activeTextEditor?.document;
-        const selection = await selectLocal(
-          "Choose a GlitchSpec contract",
-          current?.languageId === "json" ? current.uri : undefined,
-        );
+        const active = current?.languageId === "json" &&
+          (current.uri.scheme === "file" || current.isUntitled) ? current : undefined;
+        const selection = active?.uri ?? await selectLocal("Choose a GlitchSpec contract");
         if (!selection) return;
         let exhibit;
         try {
-          ({ exhibit } = validateBundle(
-            parseJson(await boundedText(selection)),
-          ));
+          if (active && active.offsetAt(active.lineAt(active.lineCount - 1).range.end) > maxJsonBytes)
+            throw new Error("Document exceeds the size limit.");
+          const text = active ? active.getText() : await boundedText(selection);
+          ({ exhibit } = validateBundle(parseJson(text)));
         } catch (error) {
           if (current?.uri.toString() === selection.toString()) {
             diagnostics.set(selection, [
@@ -226,6 +229,44 @@ export function activate(context: vscode.ExtensionContext) {
         output.appendLine(
           report.exhibitId + ": " + report.status.toUpperCase(),
         );
+        await vscode.window.showTextDocument(document);
+      }),
+    ),
+    vscode.commands.registerCommand(
+      "glitchmuseum.analyzeTrace",
+      handle(async () => {
+        const selection = await selectLocal(
+          "Choose a GlitchSpec fixture or trace file",
+          undefined,
+          ["json", "jsonl", "ndjson"],
+        );
+        if (!selection) return;
+        const text = await boundedText(selection);
+        let fixture;
+        try {
+          const parsed = parseJson(text);
+          fixture = validateFixture(parsed);
+        } catch {
+          fixture = importUniversalTrace(text, "GM-900001", "auto").fixture;
+        }
+        const analysis = analyzeFixtureAnomalies(fixture);
+        const safeSafety = summarizeSafetyReport(analysis.safety);
+        const document = await vscode.workspace.openTextDocument({
+          language: "markdown",
+          content: [
+            `# GlitchMuseum Sentinel Analysis · ${analysis.exhibitId}`,
+            "",
+            `Status: **${analysis.status}**`,
+            `Anomalies: ${analysis.counts.anomalies} (deterministic: ${analysis.counts.deterministic}, suspect: ${analysis.counts.suspect}, inference: ${analysis.counts.inference})`,
+            `Safety findings (post-hoc detection): ${safeSafety.counts.total}`,
+            "",
+            ...analysis.anomalies.map(
+              (a, index) =>
+                `- #${index + 1} [${a.severity.toUpperCase()} / ${a.classification}] ${a.category} — ${a.reason}`,
+            ),
+            ...(analysis.anomalies.length === 0 ? ["- No anomalies detected."] : []),
+          ].join("\n"),
+        });
         await vscode.window.showTextDocument(document);
       }),
     ),
