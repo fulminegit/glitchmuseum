@@ -166,6 +166,14 @@ async function readLockOwner(
   }
 }
 
+function openExclusiveLock(path: string) {
+  return open(path, "wx", 0o600).catch((error: NodeJS.ErrnoException) => {
+    // Windows can return EPERM while the previous lock is pending deletion.
+    if (process.platform === "win32" && error.code === "EPERM") return null;
+    throw error;
+  });
+}
+
 export async function withStoreLock<T>(
   root: string,
   dir: string,
@@ -181,21 +189,19 @@ export async function withStoreLock<T>(
 
   for (let attempt = 0; attempt < 25; attempt++) {
     try {
-      const handle = await open(
-        lockPath,
-        constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
-        0o600,
-      );
-      try {
-        await handle.writeFile(
-          JSON.stringify({ pid: process.pid, nonce: myNonce, startedAt: Date.now() }) + "\n",
-          "utf8",
-        );
-      } finally {
-        await handle.close();
+      const handle = await openExclusiveLock(lockPath);
+      if (handle) {
+        try {
+          await handle.writeFile(
+            JSON.stringify({ pid: process.pid, nonce: myNonce, startedAt: Date.now() }) + "\n",
+            "utf8",
+          );
+        } finally {
+          await handle.close();
+        }
+        acquired = true;
+        break;
       }
-      acquired = true;
-      break;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "EEXIST") throw err;
@@ -206,7 +212,7 @@ export async function withStoreLock<T>(
         // Only one contender may retire a dead owner. Re-read under this
         // separate lock so a second waiter cannot unlink a successor.
         const recoveryPath = lockPath + ".recovery";
-        const recovery = await open(recoveryPath, "wx", 0o600).catch((e: NodeJS.ErrnoException) => {
+        const recovery = await openExclusiveLock(recoveryPath).catch((e: NodeJS.ErrnoException) => {
           if (e.code === "EEXIST") return null;
           throw e;
         });
@@ -226,8 +232,8 @@ export async function withStoreLock<T>(
           }
         }
       }
-      await new Promise((res) => setTimeout(res, 25));
     }
+    await new Promise((resolve) => setTimeout(resolve, 25));
   }
   if (!acquired) {
     throw new Error(
@@ -246,4 +252,3 @@ export async function withStoreLock<T>(
     }
   }
 }
-

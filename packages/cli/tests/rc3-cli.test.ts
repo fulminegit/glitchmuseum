@@ -9,11 +9,18 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { sentinelScan } from "../src/sentinel.js";
+import { withStoreLock } from "../src/workspace-fs.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, open: vi.fn(fs.open) };
+});
 
 const cliPath = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "glitchmuseum-rc3-cli-"));
@@ -108,6 +115,24 @@ describe("RC.3 CLI Sentinel Hardening (Ancestor Symlinks, Corrupt Recovery, Conc
       expect(existsSync(join(work, ".glitchmuseum", "sentinel.lock"))).toBe(false);
     } finally {
       process.chdir(prevCwd);
+    }
+  });
+
+  it.runIf(process.platform === "win32")("retries a lock open denied during pending deletion", async () => {
+    const work = join(root, "pending-lock-deletion");
+    mkdirSync(work);
+    const operation = vi.fn(async () => "completed");
+    const previousCwd = process.cwd();
+    process.chdir(work);
+    try {
+      vi.mocked(open).mockRejectedValueOnce(
+        Object.assign(new Error("Lock deletion pending"), { code: "EPERM" }),
+      );
+      await expect(withStoreLock(work, work, operation)).resolves.toBe("completed");
+      expect(operation).toHaveBeenCalledOnce();
+      expect(existsSync(join(work, "sentinel.lock"))).toBe(false);
+    } finally {
+      process.chdir(previousCwd);
     }
   });
 });
