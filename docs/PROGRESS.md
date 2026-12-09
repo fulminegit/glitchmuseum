@@ -258,3 +258,7 @@ During a GitHub Actions and Webhooks incident, the push event did not promptly s
 ## Independent integration audit — local candidate
 
 Integrated public main at `7b2a99d` into a separate branch. The frozen independent suite precedes the core corrections (`684cfb9`). The 116-case RC4 benchmark reproduced 53 TP, 45 TN, 6 FN, 0 FP and 12 abstentions. The additional eight synthetic cases produced one detection and seven abstentions. Implemented defensive fixes in `f5f8d6d` and browser, packaging and CI checks in `b8b73f2`. A 320 px screenshot exposed header overlap despite a passing page-width check. The new browser assertion compares the actual control and wordmark bounds.
+
+## Stable manifest validation
+
+Local distribution manifests now use 0.4.0. The independent eight-case suite retains its original labels and detector. See the draft release notes for the seven abstentions. The CI matrix includes the status contexts required by the protected main branch.

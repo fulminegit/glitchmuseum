@@ -12,7 +12,7 @@ from typing import Any
 try:
     __version__ = _metadata.version("glitchmuseum")
 except _metadata.PackageNotFoundError:
-    __version__ = "0.4.0rc4"
+    __version__ = "0.4.0"
 
 
 class GlitchMuseum:

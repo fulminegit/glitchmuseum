@@ -109,8 +109,8 @@ const quickstartSnippets = [
   },
   {
     id: "local-rc",
-    label: "v0.4.0-rc.4 (Local)",
-    caption: "From a local v0.4.0-rc.4 repository checkout (not yet on npm)",
+    label: "v0.4.0 (Local)",
+    caption: "From a local v0.4.0 repository checkout (not yet on npm)",
     note: "Exercises Sentinel, Failure-to-Test 3.1, GlitchGuard, Doctor, and the 116-case internal corpus locally.",
     code: `npm ci && npm run build\nnpm run cli -- demo\nnpm run cli -- doctor\nnpm run cli -- benchmark --corpus`,
   },
@@ -125,7 +125,7 @@ const quickstartSnippets = [
     id: "mcp",
     label: "MCP / Python",
     caption: "Local stdio MCP server & Python SDK bridge",
-    note: "Published v0.3.0 packages; local v0.4.0-rc.4 builds expose 13 bridge operations and Sentinel tools.",
+    note: "Published v0.3.0 packages; local v0.4.0 builds expose 13 bridge operations and Sentinel tools.",
     code: `# MCP stdio server (v0.3.0)\nnpx --yes glitchmuseum-mcp@0.3.0\n\n# Python wrapper (v0.3.0)\npython -m pip install glitchmuseum==0.3.0`,
   },
 ] as const;
@@ -348,7 +348,7 @@ export function Home() {
               <h3>Run offline in under a minute</h3>
               <p>
                 Traces stay on your machine. Choose the published npm release or
-                the local <code>0.4.0-rc.4</code> checkout.
+                the local <code>0.4.0</code> checkout.
               </p>
             </div>
             <div className="qs-tabs" role="group" aria-label="Quickstart environment">

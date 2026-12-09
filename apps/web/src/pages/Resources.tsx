@@ -148,7 +148,7 @@ export function Toolkit() {
       <div className="notice-banner" role="note">
         <strong>Release channel clarity:</strong> Public npm, PyPI, MCP
         Registry, and VS Code Marketplace currently serve{" "}
-        <code>v0.3.0</code>. New <code>v0.4.0-rc.4</code> workflows (Sentinel,
+        <code>v0.3.0</code>. New <code>v0.4.0</code> workflows (Sentinel,
         Failure-to-Test 3.1, GlitchGuard, Doctor, and the 116-case corpus) run
         from a local repository checkout via <code>npm run cli -- …</code> until
         v0.4.0 is published.
@@ -172,9 +172,9 @@ export function Toolkit() {
         ].join("\n")}
       />
 
-      <h2>Try v0.4.0-rc.4 locally from source</h2>
+      <h2>Try v0.4.0 locally from source</h2>
       <CopyCode
-        label="Local checkout v0.4.0-rc.4"
+        label="Local checkout v0.4.0"
         language="sh"
         code={[
           "npm ci && npm run build",

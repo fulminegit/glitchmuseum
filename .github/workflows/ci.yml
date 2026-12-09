@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
         node: [24, 26]
     runs-on: ${{ matrix.os }}
     steps:
@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
         python: ["3.10", "3.12", "3.14"]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -109,3 +109,19 @@ jobs:
           echo "ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59  $RUNNER_TEMP/publisher.tgz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/publisher.tgz" -C "$RUNNER_TEMP" mcp-publisher
           "$RUNNER_TEMP/mcp-publisher" validate packages/mcp-server/server.json
+
+  required-checks:
+    name: ${{ matrix.context }}
+    needs: [verify, python-sdk, packaging]
+    if: always()
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        context: ["verify (ubuntu-latest)", "verify (windows-latest)", "verify (macos-26-intel)", "python-sdk (3.10)", "python-sdk (3.12)", "python-sdk (3.14)"]
+    steps:
+      - name: Confirm every validation job passed
+        env:
+          NODE_RESULT: ${{ needs.verify.result }}
+          PYTHON_RESULT: ${{ needs.python-sdk.result }}
+          PACK_RESULT: ${{ needs.packaging.result }}
+        run: test "$NODE_RESULT" = success && test "$PYTHON_RESULT" = success && test "$PACK_RESULT" = success

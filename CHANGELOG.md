@@ -1,6 +1,6 @@
 # Changelog
 
-## Local integration candidate for v0.4.0 (unreleased)
+## v0.4.0 (prepared locally, unpublished)
 
 - Verification now requires an explicit passing receipt. A failed, skipped or stale test cannot satisfy a newly generated verification contract.
 - Internal held-out checks and declared hashes carry separate labels. Evidence summaries retain bounded public fields.

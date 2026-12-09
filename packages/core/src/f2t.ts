@@ -991,7 +991,7 @@ function buildRulesFromAnalysis(
   return rules;
 }
 
-const manifestImporterVersion = "0.4.0-rc.4";
+const manifestImporterVersion = "0.4.0";
 
 /**
  * Evaluates a GlitchSpec contract bundle's discriminating strength and sensitivity

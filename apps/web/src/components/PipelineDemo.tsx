@@ -50,7 +50,7 @@ export default function PipelineDemo({
     return { analysis, synthesis, guardFail, guardPass };
   }, [bundle]);
 
-  const guardCli = `# Local v0.4.0-rc.4 checkout\nnpm run cli -- guard add ./contracts/${bundle.exhibit.id}.json\nnpm run cli -- guard check ./observed.json --json\n\n# Equivalent CLI command once v0.4.0 is published\nglitchmuseum guard add ./contracts/${bundle.exhibit.id}.json\nglitchmuseum guard check ./observed.json --json`;
+  const guardCli = `# Local v0.4.0 checkout\nnpm run cli -- guard add ./contracts/${bundle.exhibit.id}.json\nnpm run cli -- guard check ./observed.json --json\n\n# Equivalent CLI command once v0.4.0 is published\nglitchmuseum guard add ./contracts/${bundle.exhibit.id}.json\nglitchmuseum guard check ./observed.json --json`;
 
   return (
     <div

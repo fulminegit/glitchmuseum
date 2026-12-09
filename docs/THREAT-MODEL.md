@@ -1,4 +1,4 @@
-# GlitchMuseum Security & Privacy Threat Model (v0.4.0-rc.4)
+# GlitchMuseum Security & Privacy Threat Model (v0.4.0)
 
 This threat model covers all GlitchMuseum surfaces: `glitchmuseum-core`, CLI (`glitchmuseum`, including Sentinel and GlitchGuard), Static Web (`apps/web`), MCP stdio server (`glitchmuseum-mcp`), Python SDK (`sdk/python`), VS Code extension (`glitchmuseum-vscode`), GitHub Action (`action.yml`), and portable manifests (`EvidenceManifest`, `ExternalRunManifest`).
 

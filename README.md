@@ -47,9 +47,9 @@ The first command passes all three checks and exits `0`. The second catches the 
 npm install --save-exact glitchmuseum-core@0.3.0 glitchmuseum-spec@0.3.0
 ```
 
-### Option 2 — Local `v0.4.0-rc.4` Release Candidate (from source checkout)
+### Option 2 — Local `v0.4.0` Release Candidate (from source checkout)
 
-`v0.4.0-rc.4` is **not yet published** to public registries. From a checkout containing the candidate commits, run:
+`v0.4.0` is **not yet published** to public registries. From a checkout containing the candidate commits, run:
 
 ```sh
 npm ci
@@ -70,7 +70,7 @@ npm run dev
 
 ---
 
-## What's new in v0.4.0-rc.4 (Local Release Candidate)
+## What's new in v0.4.0 (Local Release Candidate)
 
 - **GlitchMuseum Sentinel 2.1 & Unified Regression Workspace (`#/sentinel`):** Opt-in, workspace-scoped local trace watcher (`sentinel init|scan|start|status|clusters|diff|report|purge`) with ancestor-segment `lstat` symlink/junction rejection, `dev`/`ino` handle verification, PID-alive/nonce-checked lockfiles, complete `purge`, `diagnosticGuidance`, and an end-to-end offline browser Regression Workspace with one-click in-memory handoff to Agent Diff. See [docs/SENTINEL.md](docs/SENTINEL.md).
 - **Failure-to-Test Engine 3.1 & Mutation Diagnostics:** Synthesizes GlitchSpec 1.0.0 regression contracts (`synthesize`) with explicit provenance (`verificationTier`, `evidenceOrigin`, `integrityStatus`, `authenticityStatus`), privacy-safe `EvidenceManifest`, and equivalence + fault-injection mutation testing (`analyzeContractQuality`).
@@ -112,7 +112,7 @@ Follow the [first regression tutorial](docs/FIRST-REGRESSION.md) or inspect the 
 
 ## Integrations
 
-| Integration | Published stable (`v0.3.0`) | Local `v0.4.0-rc.4` workspace |
+| Integration | Published stable (`v0.3.0`) | Local `v0.4.0` workspace |
 | --- | --- | --- |
 | **Node CLI & TypeScript** | [CLI](https://www.npmjs.com/package/glitchmuseum/v/0.3.0), [Core](https://www.npmjs.com/package/glitchmuseum-core/v/0.3.0), [Spec](https://www.npmjs.com/package/glitchmuseum-spec/v/0.3.0) | `packages/cli`, `packages/core`, `packages/spec` |
 | **GitHub Actions** | [GlitchMuseum regression check](https://github.com/marketplace/actions/glitchmuseum-regression-check) | `examples/guard-ci/` (Trusted Two-Ref CI) |

@@ -356,7 +356,7 @@ export default function Sentinel() {
         <strong>Browser memory vs. local watcher:</strong> This web workspace
         runs strictly in browser memory on files you select and never scans your
         disk. For opt-in live directory watching from a local{" "}
-        <code>0.4.0-rc.4</code> checkout, run{" "}
+        <code>0.4.0</code> checkout, run{" "}
         <code>npm run cli -- sentinel init --dir traces</code> then{" "}
         <code>npm run cli -- sentinel start</code>.
       </div>

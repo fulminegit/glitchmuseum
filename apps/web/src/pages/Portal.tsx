@@ -115,7 +115,7 @@ const quickstartIntegrations = [
   },
   {
     id: "local-rc",
-    label: "Local v0.4.0-rc.4",
+    label: "Local v0.4.0",
     caption: "Local repository checkout (not yet published to npm/PyPI)",
     note: "Runs Sentinel 2.1, Failure-to-Test 3.1, GlitchGuard, Doctor, Chaos Suite, and the 116-case internal corpus.",
     code: `npm ci && npm run build\nnpm run cli -- demo\nnpm run cli -- doctor\nnpm run cli -- sentinel scan --dir examples/traces --json\nnpm run cli -- benchmark --corpus`,
@@ -131,15 +131,15 @@ const quickstartIntegrations = [
     id: "python",
     label: "Python",
     caption: "Python wrapper (requires Node CLI in PATH)",
-    note: "PyPI currently hosts v0.3.0. Local v0.4.0-rc.4 checkout exposes 13 bridge operations including Sentinel & Guard.",
-    code: `# Published stable package (v0.3.0)\npython -m pip install glitchmuseum==0.3.0\n\n# Local v0.4.0-rc.4 editable install\npython -m pip install -e sdk/python`,
+    note: "PyPI currently hosts v0.3.0. Local v0.4.0 checkout exposes 13 bridge operations including Sentinel & Guard.",
+    code: `# Published stable package (v0.3.0)\npython -m pip install glitchmuseum==0.3.0\n\n# Local v0.4.0 editable install\npython -m pip install -e sdk/python`,
   },
   {
     id: "mcp",
     label: "MCP Server",
     caption: "Local stdio MCP server for AI coding agents",
     note: "Connect from Claude Code, Cursor, Codex, or any MCP client over local stdio without cloud keys.",
-    code: `# Published stdio server (v0.3.0)\nnpx --yes glitchmuseum-mcp@0.3.0\n\n# Local v0.4.0-rc.4 checkout\nnpm run build && node packages/mcp-server/dist/index.js`,
+    code: `# Published stdio server (v0.3.0)\nnpx --yes glitchmuseum-mcp@0.3.0\n\n# Local v0.4.0 checkout\nnpm run build && node packages/mcp-server/dist/index.js`,
   },
   {
     id: "vscode",
@@ -160,7 +160,7 @@ const quickstartIntegrations = [
 const troubleshootingItems = [
   {
     q: "Why does `npx glitchmuseum doctor` or `sentinel` not exist on npm yet?",
-    a: "Public npm, PyPI, and VS Code Marketplace currently serve the stable v0.3.0 release. Sentinel 2.1, Failure-to-Test 3.1, GlitchGuard, and Doctor belong to the local v0.4.0-rc.4 release candidate—use `npm run cli -- <command>` from a local checkout until v0.4.0 is published.",
+    a: "Public npm, PyPI, and VS Code Marketplace currently serve the stable v0.3.0 release. Sentinel 2.1, Failure-to-Test 3.1, GlitchGuard, and Doctor belong to the local v0.4.0 release candidate—use `npm run cli -- <command>` from a local checkout until v0.4.0 is published.",
   },
   {
     q: "What do CLI exit codes 0, 1, and 2 mean in CI pipelines?",
@@ -369,7 +369,7 @@ export function Portal() {
             <p>
               Pick your runtime environment. Commands distinguish the published{" "}
               <code>v0.3.0</code> registry packages from the local{" "}
-              <code>v0.4.0-rc.4</code> release candidate checkout.
+              <code>v0.4.0</code> release candidate checkout.
             </p>
             <div
               className="qs-tabs"

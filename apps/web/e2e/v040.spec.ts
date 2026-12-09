@@ -190,7 +190,7 @@ test("Product Experience scenarios: Sentinel->Diff handoff, Docs quickstart tabs
   // Scenario A & F: Homepage quickstart tabs & Ctrl+K search for Sentinel
   await page.goto("./");
   const qsGroup = page.getByRole("group", { name: "Quickstart environment" });
-  await qsGroup.getByRole("button", { name: "v0.4.0-rc.4 (Local)" }).click();
+  await qsGroup.getByRole("button", { name: "v0.4.0 (Local)" }).click();
   await expect(page.locator(".arch-aside")).toContainText("npm run cli -- doctor");
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog", { name: "Search GlitchMuseum" });
