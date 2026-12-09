@@ -1,11 +1,16 @@
-name: Publish v0.3.0 to Open VSX
+name: Publish v0.4.0 to Open VSX
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload the verified VSIX after checking credentials
+        required: true
+        default: false
+        type: boolean
 
 permissions: {}
-
-concurrency: open-vsx-v0.3.0
+concurrency: open-vsx-v0.4.0
 
 jobs:
   publish:
@@ -19,27 +24,26 @@ jobs:
           node-version: "24"
           package-manager-cache: false
       - name: Fetch and verify the released VSIX
+        if: inputs.publish
         run: |
-          asset="$RUNNER_TEMP/glitchmuseum-vscode-0.3.0.vsix"
-          curl --fail --silent --show-error --location --retry 3 \
+          asset="$RUNNER_TEMP/glitchmuseum-vscode-0.4.0.vsix"
+          curl --fail --silent --show-error --location \
             --output "$asset" \
-            https://github.com/fulminegit/glitchmuseum/releases/download/v0.3.0/glitchmuseum-vscode-0.3.0.vsix
-          echo "cb282fd854e4927fb4a7bcb033c01efcf9cad8ec3affb5a7899538ad03c8e755  $asset" | sha256sum --check
-      - name: Install the Open VSX CLI
+            https://github.com/fulminegit/glitchmuseum/releases/download/v0.4.0/glitchmuseum-vscode-0.4.0.vsix
+          echo "fc6aa5c1b1276d1a70ca360bb6a97555b41a65d5f47b18754b3ebde639bea439  $asset" | sha256sum --check
+      - name: Install the pinned Open VSX CLI
         run: npm install --prefix "$RUNNER_TEMP/open-vsx-cli" --save-exact --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ ovsx@1.4.0
-      - name: Create the namespace and publish the verified VSIX
+      - name: Verify the publisher credential and publish on request
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           if [ -z "$OVSX_PAT" ]; then
-            echo "::error::The open-vsx environment needs its first-publication credential."
+            echo "::error::The open-vsx environment needs its publisher credential."
             exit 1
           fi
           cli="$RUNNER_TEMP/open-vsx-cli/node_modules/.bin/ovsx"
-          namespace_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' https://open-vsx.org/api/glitchmuseum)"
-          case "$namespace_status" in
-            404) "$cli" create-namespace glitchmuseum ;;
-            200) ;;
-            *) echo "::error::Unexpected Open VSX namespace response: $namespace_status"; exit 1 ;;
-          esac
-          "$cli" publish "$RUNNER_TEMP/glitchmuseum-vscode-0.3.0.vsix"
+          "$cli" verify-pat glitchmuseum
+          if [ "$PUBLISH" = true ]; then
+            "$cli" publish "$RUNNER_TEMP/glitchmuseum-vscode-0.4.0.vsix"
+          fi

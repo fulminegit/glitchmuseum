@@ -268,3 +268,9 @@ The first stable CI run at `e1234f8` passed packaging, all nine Python jobs and 
 The macOS Node 26 job passed with the pinned browser. A separate macOS Node 24 stress test measured 2.189 seconds against its 2-second limit during concurrent Vitest execution on the hosted runner. CI now runs test files serially within each independent matrix job. The stress workload and timing assertion are unchanged.
 
 The v0.4.0 pull request exposed a Windows error when concurrent Sentinel scans opened a lock file that was pending deletion. The CLI now retries Windows EPERM from exclusive lock opens within the existing limit. Lock creation remains exclusive, and ownership and recovery checks still apply. The concurrent scan test injects a transient Windows lock-open error and checks that every scan observes the same session count and the lock is released.
+
+## Stable release distribution
+
+- PR #37 merged the package source at `90c1811`. Its 22-job matrix passed. The post-merge matrix at `ac69724` passed after rerunning one macOS timing failure, with the original 2-second assertion and workload. The website deployment was skipped.
+- The four npm 0.4.0 tarballs matched the reviewed SHA-256 and public npm integrity values. Clean installs verified the schemas, shared evaluator, CLI exit codes and MCP stdio. The [official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fulminegit%2Fglitchmuseum/versions/0.4.0) lists the verified npm server.
+- The composite Action lockfile now pins the published CLI and core. The published packages produced exit codes 0, 1 and 2 through the pinned Action runner locally. The Python and Open VSX jobs pin the exact checked release assets before publishing.
