@@ -11,7 +11,7 @@ jobs:
   verify:
     timeout-minutes: 20
     env:
-      PLAYWRIGHT_CHANNEL: chrome
+      PLAYWRIGHT_CHANNEL: ${{ matrix.os != 'macos-26-intel' && 'chrome' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +35,9 @@ jobs:
       - run: node scripts/audit-benchmark.mjs
       - run: node examples/interop-adapter/verify.mjs
       - run: npm audit --omit=dev
+      - name: Install the pinned Chromium headless shell on macOS
+        if: runner.os == 'macOS'
+        run: npx --no-install playwright install --only-shell chromium
       - run: npm run test:e2e
       - if: runner.os == 'Linux'
         run: npm run build -w @glitchmuseum/web

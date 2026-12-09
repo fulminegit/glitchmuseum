@@ -262,3 +262,5 @@ Integrated public main at `7b2a99d` into a separate branch. The frozen independe
 ## Stable manifest validation
 
 Local distribution manifests now use 0.4.0. The independent eight-case suite retains its original labels and detector. See the draft release notes for the seven abstentions. The CI matrix includes the status contexts required by the protected main branch.
+
+The first stable CI run at `e1234f8` passed packaging, all nine Python jobs and four Linux/Windows Node jobs. Both macOS Node jobs hit the 20-minute limit during browser tests, with Chrome display and context shutdown errors. macOS now uses the Playwright-pinned Chromium headless shell for the full browser suite. Stable local smoke tests passed on four installed npm tarballs, both Python distributions, the VSIX and six portable packs. All 15 artifact digests verified.
