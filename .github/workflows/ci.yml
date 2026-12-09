@@ -29,7 +29,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - name: Run unit tests without concurrent benchmark contention
+        run: npm test -- --maxWorkers=1
       - run: npm run build
       - run: npm run validate:exhibits
       - run: node scripts/audit-benchmark.mjs

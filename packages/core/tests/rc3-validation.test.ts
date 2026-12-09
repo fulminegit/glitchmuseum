@@ -271,7 +271,7 @@ describe("P2 100-Case Versioned Corpus & 200-Session Scalability Stress Test", (
     expect(report.authorshipNotice).toMatch(/Not an independent third-party/i);
   });
 
-  it("handles 205 Sentinel sessions (4,100+ events), enforces 200-session retention cap, and clusters under 1s", () => {
+  it("processes 205 Sentinel sessions (3,895 events), caps retention at 200, and finishes within 2s", () => {
     const t0 = performance.now();
     const incoming = [];
     for (let i = 1; i <= 205; i++) {
