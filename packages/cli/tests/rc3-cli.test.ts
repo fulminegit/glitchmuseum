@@ -15,7 +15,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { sentinelScan } from "../src/sentinel.js";
-import { withStoreLock } from "../src/workspace-fs.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -103,6 +102,22 @@ describe("RC.3 CLI Sentinel Hardening (Ancestor Symlinks, Corrupt Recovery, Conc
         }),
       );
     }
+    const mockOpen = vi.mocked(open);
+    const realOpen = mockOpen.getMockImplementation();
+    if (!realOpen) throw new Error("Missing file-open implementation");
+    const simulateWindowsContention = process.platform === "win32";
+    let injectedContention = false;
+    if (simulateWindowsContention) {
+      mockOpen.mockImplementation(async (...args) => {
+        const [path, flags] = args;
+        if (!injectedContention && typeof path === "string" && path.endsWith("sentinel.lock") && flags === "wx") {
+          injectedContention = true;
+          throw Object.assign(new Error("Lock deletion pending"), { code: "EPERM" });
+        }
+        return realOpen(...args);
+      });
+    }
+
     const prevCwd = process.cwd();
     process.chdir(work);
     try {
@@ -111,28 +126,12 @@ describe("RC.3 CLI Sentinel Hardening (Ancestor Symlinks, Corrupt Recovery, Conc
         sentinelScan({}),
         sentinelScan({}),
       ]);
+      expect(injectedContention).toBe(simulateWindowsContention);
       expect(results.every((r) => r.totalSessions === 6)).toBe(true);
       expect(existsSync(join(work, ".glitchmuseum", "sentinel.lock"))).toBe(false);
     } finally {
+      mockOpen.mockImplementation(realOpen);
       process.chdir(prevCwd);
-    }
-  });
-
-  it.runIf(process.platform === "win32")("retries a lock open denied during pending deletion", async () => {
-    const work = join(root, "pending-lock-deletion");
-    mkdirSync(work);
-    const operation = vi.fn(async () => "completed");
-    const previousCwd = process.cwd();
-    process.chdir(work);
-    try {
-      vi.mocked(open).mockRejectedValueOnce(
-        Object.assign(new Error("Lock deletion pending"), { code: "EPERM" }),
-      );
-      await expect(withStoreLock(work, work, operation)).resolves.toBe("completed");
-      expect(operation).toHaveBeenCalledOnce();
-      expect(existsSync(join(work, "sentinel.lock"))).toBe(false);
-    } finally {
-      process.chdir(previousCwd);
     }
   });
 });
