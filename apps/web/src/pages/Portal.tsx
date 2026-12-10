@@ -107,16 +107,16 @@ const topics = [
 
 const quickstartIntegrations = [
   {
-    id: "npm-v030",
-    label: "CLI v0.3.0 (npm)",
-    caption: "Published stable npm release (Node.js 24+)",
+    id: "npm-v040",
+    label: "CLI v0.4.0 (npm)",
+    caption: "Published stable npm release (Node.js 24 or 26)",
     note: "Available on public npm today. Exits 0 on pass, 1 on regression, and 2 on invalid input or operational error.",
-    code: `npm init -y\nnpm install --save-dev --save-exact glitchmuseum@0.3.0\nnpx --no-install glitchmuseum verify GM-001 --fixture corrected\nnpx --no-install glitchmuseum verify GM-001 --fixture failing`,
+    code: `npm init -y\nnpm install --save-dev --save-exact glitchmuseum@0.4.0\nnpx --no-install glitchmuseum verify GM-001 --fixture corrected\nnpx --no-install glitchmuseum verify GM-001 --fixture failing`,
   },
   {
     id: "local-rc",
     label: "Local v0.4.0",
-    caption: "Local repository checkout (not yet published to npm/PyPI)",
+    caption: "Local repository checkout",
     note: "Runs Sentinel 2.1, Failure-to-Test 3.1, GlitchGuard, Doctor, Chaos Suite, and the 116-case internal corpus.",
     code: `npm ci && npm run build\nnpm run cli -- demo\nnpm run cli -- doctor\nnpm run cli -- sentinel scan --dir examples/traces --json\nnpm run cli -- benchmark --corpus`,
   },
@@ -125,42 +125,42 @@ const quickstartIntegrations = [
     label: "TypeScript",
     caption: "Strict TypeScript core API (browser & Node parity)",
     note: "Identical canonical hashing and assertion semantics across browser and server without network calls.",
-    code: `npm install --save-exact glitchmuseum-core@0.3.0 glitchmuseum-spec@0.3.0\n\nimport { reportJson, runAssertions } from "glitchmuseum-core";\nconst report = runAssertions(bundle, observedFixture);\nprocess.stdout.write(reportJson(report));`,
+    code: `npm install --save-exact glitchmuseum-core@0.4.0 glitchmuseum-spec@0.4.0\n\nimport { reportJson, runAssertions } from "glitchmuseum-core";\nconst report = runAssertions(bundle, observedFixture);\nprocess.stdout.write(reportJson(report));`,
   },
   {
     id: "python",
     label: "Python",
     caption: "Python wrapper (requires Node CLI in PATH)",
-    note: "PyPI currently hosts v0.3.0. Local v0.4.0 checkout exposes 13 bridge operations including Sentinel & Guard.",
-    code: `# Published stable package (v0.3.0)\npython -m pip install glitchmuseum==0.3.0\n\n# Local v0.4.0 editable install\npython -m pip install -e sdk/python`,
+    note: "The v0.4.0 SDK exposes 13 bridge operations including Sentinel and Guard.",
+    code: `# Published stable package (v0.4.0)\npython -m pip install glitchmuseum==0.4.0\n\n# Local v0.4.0 editable install\npython -m pip install -e sdk/python`,
   },
   {
     id: "mcp",
     label: "MCP Server",
     caption: "Local stdio MCP server for AI coding agents",
     note: "Connect from Claude Code, Cursor, Codex, or any MCP client over local stdio without cloud keys.",
-    code: `# Published stdio server (v0.3.0)\nnpx --yes glitchmuseum-mcp@0.3.0\n\n# Local v0.4.0 checkout\nnpm run build && node packages/mcp-server/dist/index.js`,
+    code: `# Published stdio server (v0.4.0)\nnpx --yes glitchmuseum-mcp@0.4.0\n\n# Local v0.4.0 checkout\nnpm run build && node packages/mcp-server/dist/index.js`,
   },
   {
     id: "vscode",
     label: "VS Code",
     caption: "VS Code & Open VSX extension (offline VSIX available)",
     note: "Inspect exhibits, validate bundles, and run GlitchGuard from the editor sidebar.",
-    code: `# Install from Visual Studio Marketplace or Open VSX (v0.3.0)\ncode --install-extension glitchmuseum.glitchmuseum-vscode\n\n# Or install a local VSIX offline\ncode --install-extension ./glitchmuseum-vscode-0.4.0.vsix`,
+    code: `# Install from Visual Studio Marketplace (v0.4.0)\ncode --install-extension glitchmuseum.glitchmuseum-vscode@0.4.0\n\n# Or install the release VSIX offline\ncode --install-extension ./glitchmuseum-vscode-0.4.0.vsix`,
   },
   {
     id: "ci",
     label: "GitHub Actions",
     caption: "Trusted Two-Ref CI baseline gate (least privilege)",
     note: "Protects .glitchmuseum/guard.json by verifying baseline integrity against the protected target ref.",
-    code: `# From the candidate checkout, inspect the complete consumer workflow.\n# It runs guard verify-baseline and guard check using the trusted base.\ngit show HEAD:examples/guard-ci/glitchmuseum-guard.yml`,
+    code: `# From the v0.4.0 checkout, inspect the complete consumer workflow.\n# It runs guard verify-baseline and guard check using the trusted base.\ngit show HEAD:examples/guard-ci/glitchmuseum-guard.yml`,
   },
 ] as const;
 
 const troubleshootingItems = [
   {
-    q: "Why does `npx glitchmuseum doctor` or `sentinel` not exist on npm yet?",
-    a: "Public npm, PyPI, and VS Code Marketplace currently serve the stable v0.3.0 release. Sentinel 2.1, Failure-to-Test 3.1, GlitchGuard, and Doctor belong to the local v0.4.0 release candidate—use `npm run cli -- <command>` from a local checkout until v0.4.0 is published.",
+    q: "How do I run Doctor or Sentinel from the published CLI?",
+    a: "Install glitchmuseum@0.4.0 locally, then run `npx --no-install glitchmuseum doctor` or `npx --no-install glitchmuseum sentinel --help`.",
   },
   {
     q: "What do CLI exit codes 0, 1, and 2 mean in CI pipelines?",
@@ -204,7 +204,7 @@ function jumpTo(id: string) {
 export function Portal() {
   const [query, setQuery] = useState("");
   const [qsId, setQsId] =
-    useState<(typeof quickstartIntegrations)[number]["id"]>("npm-v030");
+    useState<(typeof quickstartIntegrations)[number]["id"]>("npm-v040");
   const normalized = query.trim().toLowerCase();
   const matches = topics.filter((topic) =>
     (topic.title + " " + topic.tag + " " + topic.summary + " " + topic.words)
@@ -367,9 +367,8 @@ export function Portal() {
           >
             <h2>Quickstart &amp; Integrations</h2>
             <p>
-              Pick your runtime environment. Commands distinguish the published{" "}
-              <code>v0.3.0</code> registry packages from the local{" "}
-              <code>v0.4.0</code> release candidate checkout.
+              Pick a runtime to install the stable <code>v0.4.0</code> release
+              or choose the local checkout instructions.
             </p>
             <div
               className="qs-tabs"

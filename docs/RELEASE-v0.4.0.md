@@ -1,6 +1,6 @@
-# GlitchMuseum v0.4.0 release notes — draft
+# GlitchMuseum v0.4.0 release notes
 
-The local integration candidate is available for maintainer testing from its source checkout. The manifests now use 0.4.0. The stable artifacts are staged locally pending release approval and registry-specific checks.
+The stable v0.4.0 release is available through npm, PyPI, MCP Registry, Visual Studio Marketplace, and Open VSX. The [GitHub release](https://github.com/fulminegit/glitchmuseum/releases/tag/v0.4.0) provides downloadable assets, SHA-256 checksums, and the package source and Action revisions.
 
 ## What changed
 
@@ -37,7 +37,7 @@ node packages/cli/dist/index.js verify GM-001 --fixture corrected
 node packages/cli/dist/index.js pack verify mcp-reliability --fixture corrected
 ```
 
-Use Node 24 or 26. The Python SDK requires a compatible installed CLI. The stable Action pin will be selected after its runtime package is available. The [migration guide](MIGRATE-0.4.md) describes changes to verification, provenance and report fields.
+Use Node 24 or 26. The Python SDK requires a compatible installed CLI. The stable Action uses the verified npm CLI and is pinned at [`7daacf70950141b12e25e7612f6b5fd1da0fb006`](https://github.com/fulminegit/glitchmuseum/tree/7daacf70950141b12e25e7612f6b5fd1da0fb006). The [migration guide](MIGRATE-0.4.md) describes changes to verification, provenance and report fields.
 
 ## Publication and partial-release recovery
 
@@ -45,8 +45,8 @@ Use Node 24 or 26. The Python SDK requires a compatible installed CLI. The stabl
 2. Publish the exact staged npm tarballs in order: glitchmuseum-spec, glitchmuseum-core, glitchmuseum, glitchmuseum-mcp. Verify each registry integrity value against the tarball and install by exact version in a clean consumer before continuing.
 3. Validate the MCP manifest against the public npm package, then publish the same manifest to the official MCP Registry. Install the indexed version and check the stdio handshake.
 4. Update the Action runtime and lockfile to the verified public CLI 0.4.0, review that separate commit, run CI and test passing, failing and invalid evidence. Select the reviewed Action commit for the release tag. Record its relationship to the package source. Attach the reviewed VSIX, checksums and other intended assets to the GitHub release.
-5. Upload the verified wheel and sdist to PyPI using an authorized release channel. The existing OIDC workflow builds from the matching release tag. If used, require digest verification and isolated smoke tests of its actual distribution files before upload. Verify both registry digests and run the bridge checks with the stable npm CLI.
-6. Publish the same checked VSIX to Visual Studio Marketplace, then Open VSX. Verify each listing and installation. The existing Open VSX workflow is pinned to 0.3.0 and requires a reviewed update before use.
+5. Upload the verified wheel and sdist to PyPI using an authorized release channel. The OIDC workflow verifies and smoke-tests the exact release wheel and sdist before upload. Verify both registry digests and run the bridge checks with the stable npm CLI.
+6. Publish the same checked VSIX to Visual Studio Marketplace, then Open VSX. Verify each listing and installation. The Open VSX workflow verifies the released v0.4.0 asset digest before publishing.
 7. Deploy the site only with separate authorization. Verify its domain and displayed versions.
 
 After a partial publication, stop at the first discrepancy. Record each accepted version, digest, commit and public URL. Resume at the first missing item only after checking all existing digests. If an immutable version has unexpected bytes, mark it affected using the registry's deprecation or yank mechanism where available, prepare a patch version and repeat validation for affected dependants. Preserve the previous working Action pin and site deployment until their replacements pass.

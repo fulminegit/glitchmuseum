@@ -2,6 +2,8 @@
 
 # GlitchMuseum
 
+[![Stable release](https://img.shields.io/github/v/release/fulminegit/glitchmuseum)](https://github.com/fulminegit/glitchmuseum/releases/tag/v0.4.0)
+
 **Turn AI agent failures into reproducible regression tests.**
 
 GlitchMuseum is an open-source, local-first AI agent reliability platform built around one shared strict TypeScript evaluator (`glitchmuseum-core`) running identically in the browser, CLI, MCP server, Python SDK, VS Code, and CI—offline and with zero paid LLM APIs.
@@ -12,7 +14,7 @@ Observed Agent Failure ─▶ Allowlisted Evidence ─▶ Sentinel Analysis & Ac
 CI Gate (exit 0/1/2) ◀─ GlitchGuard (FAIL → PASS) ◀─ Failure-to-Test 3.1 (GlitchSpec 1.0.0)
 ```
 
-[Open the live museum (v0.3.0)](https://glitchmuseum.eu/) · [Try the Failure-to-Fix Lab](https://glitchmuseum.eu/#/lab) · [GlitchSpec 1.0.0](docs/GLITCHSPEC.md) · [Integration kit](docs/INTEGRATION-KIT.md) · [Threat model](docs/THREAT-MODEL.md)
+[Open the live museum (v0.4.0)](https://glitchmuseum.eu/) · [Try the Failure-to-Fix Lab](https://glitchmuseum.eu/#/lab) · [GlitchSpec 1.0.0](docs/GLITCHSPEC.md) · [Integration kit](docs/INTEGRATION-KIT.md) · [Threat model](docs/THREAT-MODEL.md)
 
 ![GlitchMuseum homepage showing the live Failure-to-Fix evaluator](docs/assets/home-desktop.png)
 
@@ -29,13 +31,13 @@ CI Gate (exit 0/1/2) ◀─ GlitchGuard (FAIL → PASS) ◀─ Failure-to-Test 3
 
 ## Quick start
 
-### Option 1 — Published stable release (`v0.3.0` on npm, PyPI, MCP Registry, VS Code)
+### Option 1 — Published stable release (`v0.4.0` on npm, PyPI, MCP Registry, VS Code)
 
 Install the pinned CLI in an empty directory with Node.js 24 or 26:
 
 ```sh
 npm init -y
-npm install --save-dev --save-exact glitchmuseum@0.3.0
+npm install --save-dev --save-exact glitchmuseum@0.4.0
 npx --no-install glitchmuseum verify GM-001 --fixture corrected
 npx --no-install glitchmuseum verify GM-001 --fixture failing
 ```
@@ -43,13 +45,13 @@ npx --no-install glitchmuseum verify GM-001 --fixture failing
 The first command passes all three checks and exits `0`. The second catches the missing `test_finished` evidence and exits `1`. Invalid JSON, schema violations, or operational errors exit `2`.
 
 ```sh
-# TypeScript Core & JSON Schema (v0.3.0)
-npm install --save-exact glitchmuseum-core@0.3.0 glitchmuseum-spec@0.3.0
+# TypeScript Core & JSON Schema (v0.4.0)
+npm install --save-exact glitchmuseum-core@0.4.0 glitchmuseum-spec@0.4.0
 ```
 
-### Option 2 — Local `v0.4.0` Release Candidate (from source checkout)
+### Option 2 — Run from a source checkout
 
-`v0.4.0` is **not yet published** to public registries. From a checkout containing the candidate commits, run:
+To build and run the verified v0.4.0 source locally, check out the release tag and run:
 
 ```sh
 npm ci
@@ -70,7 +72,7 @@ npm run dev
 
 ---
 
-## What's new in v0.4.0 (Local Release Candidate)
+## What's new in v0.4.0
 
 - **GlitchMuseum Sentinel 2.1 & Unified Regression Workspace (`#/sentinel`):** Opt-in, workspace-scoped local trace watcher (`sentinel init|scan|start|status|clusters|diff|report|purge`) with ancestor-segment `lstat` symlink/junction rejection, `dev`/`ino` handle verification, PID-alive/nonce-checked lockfiles, complete `purge`, `diagnosticGuidance`, and an end-to-end offline browser Regression Workspace with one-click in-memory handoff to Agent Diff. See [docs/SENTINEL.md](docs/SENTINEL.md).
 - **Failure-to-Test Engine 3.1 & Mutation Diagnostics:** Synthesizes GlitchSpec 1.0.0 regression contracts (`synthesize`) with explicit provenance (`verificationTier`, `evidenceOrigin`, `integrityStatus`, `authenticityStatus`), privacy-safe `EvidenceManifest`, and equivalence + fault-injection mutation testing (`analyzeContractQuality`).
@@ -112,13 +114,15 @@ Follow the [first regression tutorial](docs/FIRST-REGRESSION.md) or inspect the 
 
 ## Integrations
 
-| Integration | Published stable (`v0.3.0`) | Local `v0.4.0` workspace |
+See the [stable release and SHA-256 checksums](https://github.com/fulminegit/glitchmuseum/releases/tag/v0.4.0). The separate eight-case synthetic evaluation detected one of four labeled faults and abstained on seven cases. The [release notes](docs/RELEASE-v0.4.0.md#evaluation) explain the scope and limits.
+
+| Integration | Published stable (`v0.4.0`) | Source and examples |
 | --- | --- | --- |
-| **Node CLI & TypeScript** | [CLI](https://www.npmjs.com/package/glitchmuseum/v/0.3.0), [Core](https://www.npmjs.com/package/glitchmuseum-core/v/0.3.0), [Spec](https://www.npmjs.com/package/glitchmuseum-spec/v/0.3.0) | `packages/cli`, `packages/core`, `packages/spec` |
-| **GitHub Actions** | [GlitchMuseum regression check](https://github.com/marketplace/actions/glitchmuseum-regression-check) | `examples/guard-ci/` (Trusted Two-Ref CI) |
-| **Python SDK** | [PyPI `glitchmuseum==0.3.0`](https://pypi.org/project/glitchmuseum/0.3.0/) (requires Node CLI) | `sdk/python/` (13 bridge operations) |
-| **MCP Server** | [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fulminegit%2Fglitchmuseum/versions/0.3.0) / `npx --yes glitchmuseum-mcp@0.3.0` | `packages/mcp-server/` |
-| **VS Code / Open VSX** | [VS Marketplace](https://marketplace.visualstudio.com/items?itemName=glitchmuseum.glitchmuseum-vscode), [Open VSX](https://open-vsx.org/extension/glitchmuseum/glitchmuseum-vscode/0.3.0), [VSIX](https://github.com/fulminegit/glitchmuseum/releases/download/v0.3.0/glitchmuseum-vscode-0.3.0.vsix) | `packages/vscode/` |
+| **Node CLI & TypeScript** | [CLI](https://www.npmjs.com/package/glitchmuseum/v/0.4.0), [Core](https://www.npmjs.com/package/glitchmuseum-core/v/0.4.0), [Spec](https://www.npmjs.com/package/glitchmuseum-spec/v/0.4.0) | `packages/cli`, `packages/core`, `packages/spec` |
+| **GitHub Actions** | [Pinned GlitchMuseum Action v0.4.0](https://github.com/fulminegit/glitchmuseum/tree/7daacf70950141b12e25e7612f6b5fd1da0fb006) | `examples/guard-ci/` (Trusted Two-Ref CI) |
+| **Python SDK** | [PyPI `glitchmuseum==0.4.0`](https://pypi.org/project/glitchmuseum/0.4.0/) (requires Node CLI) | `sdk/python/` (13 bridge operations) |
+| **MCP Server** | [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fulminegit%2Fglitchmuseum/versions/0.4.0) / `npx --yes glitchmuseum-mcp@0.4.0` | `packages/mcp-server/` |
+| **VS Code / Open VSX** | [VS Marketplace](https://marketplace.visualstudio.com/items?itemName=glitchmuseum.glitchmuseum-vscode), [Open VSX](https://open-vsx.org/extension/glitchmuseum/glitchmuseum-vscode/0.4.0), [VSIX](https://github.com/fulminegit/glitchmuseum/releases/download/v0.4.0/glitchmuseum-vscode-0.4.0.vsix) | `packages/vscode/` |
 
 ---
 

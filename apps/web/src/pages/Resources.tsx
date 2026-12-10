@@ -146,27 +146,23 @@ export function Toolkit() {
       </p>
 
       <div className="notice-banner" role="note">
-        <strong>Release channel clarity:</strong> Public npm, PyPI, MCP
-        Registry, and VS Code Marketplace currently serve{" "}
-        <code>v0.3.0</code>. New <code>v0.4.0</code> workflows (Sentinel,
-        Failure-to-Test 3.1, GlitchGuard, Doctor, and the 116-case corpus) run
-        from a local repository checkout via <code>npm run cli -- …</code> until
-        v0.4.0 is published.
+        <strong>Stable release:</strong>{" "}
+        <a href="https://github.com/fulminegit/glitchmuseum/releases/tag/v0.4.0">v0.4.0 release and checksums</a>.
       </div>
 
-      <h2>Run a built-in case (published v0.3.0)</h2>
+      <h2>Run a built-in case (published v0.4.0)</h2>
       <p>
         Install the pinned{" "}
-        <a href="https://www.npmjs.com/package/glitchmuseum/v/0.3.0">
+        <a href="https://www.npmjs.com/package/glitchmuseum/v/0.4.0">
           CLI from npm
         </a>{" "}
         with Node.js 24 or 26.
       </p>
       <CopyCode
-        label="Node CLI v0.3.0"
+        label="Node CLI v0.4.0"
         language="sh"
         code={[
-          "npm install --save-dev --save-exact glitchmuseum@0.3.0",
+          "npm install --save-dev --save-exact glitchmuseum@0.4.0",
           "npx --no-install glitchmuseum verify GM-001 --fixture corrected",
           "npx --no-install glitchmuseum verify GM-001 --fixture failing",
         ].join("\n")}
@@ -186,8 +182,8 @@ export function Toolkit() {
 
       <p>
         Use the{" "}
-        <a href="https://github.com/marketplace/actions/glitchmuseum-regression-check">
-          GitHub Marketplace Action
+        <a href="https://github.com/fulminegit/glitchmuseum/tree/7daacf70950141b12e25e7612f6b5fd1da0fb006">
+          pinned GitHub Action
         </a>{" "}
         to run checks in CI.
       </p>
@@ -212,7 +208,7 @@ export function Toolkit() {
       <CopyCode
         label="Core & Spec packages"
         language="sh"
-        code="npm install --save-exact glitchmuseum-core@0.3.0 glitchmuseum-spec@0.3.0"
+        code="npm install --save-exact glitchmuseum-core@0.4.0 glitchmuseum-spec@0.4.0"
       />
       <p>
         Import <code>runAssertions</code> from <code>glitchmuseum-core</code>{" "}
@@ -222,11 +218,11 @@ export function Toolkit() {
       </p>
       <p>
         View{" "}
-        <a href="https://www.npmjs.com/package/glitchmuseum-core/v/0.3.0">
+        <a href="https://www.npmjs.com/package/glitchmuseum-core/v/0.4.0">
           Core
         </a>{" "}
         and{" "}
-        <a href="https://www.npmjs.com/package/glitchmuseum-spec/v/0.3.0">
+        <a href="https://www.npmjs.com/package/glitchmuseum-spec/v/0.4.0">
           Spec
         </a>{" "}
         on npm.
@@ -235,36 +231,36 @@ export function Toolkit() {
       <h2>Other integrations</h2>
       <ul>
         <li>
-          <a href="https://pypi.org/project/glitchmuseum/0.3.0/">
+          <a href="https://pypi.org/project/glitchmuseum/0.4.0/">
             Python SDK on PyPI
           </a>
           . Use Python 3.10 or later and install the Node CLI above.
           <CopyCode
-            code="python -m pip install glitchmuseum==0.3.0"
+            code="python -m pip install glitchmuseum==0.4.0"
             compact
           />
         </li>
         <li>
-          <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fulminegit%2Fglitchmuseum/versions/0.3.0">
+          <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fulminegit%2Fglitchmuseum/versions/0.4.0">
             MCP Registry listing
           </a>{" "}
           and{" "}
-          <a href="https://www.npmjs.com/package/glitchmuseum-mcp/v/0.3.0">
+          <a href="https://www.npmjs.com/package/glitchmuseum-mcp/v/0.4.0">
             MCP server on npm
           </a>
           . Start the server over local stdio.
-          <CopyCode code="npx --yes glitchmuseum-mcp@0.3.0" compact />
+          <CopyCode code="npx --yes glitchmuseum-mcp@0.4.0" compact />
         </li>
         <li>
           <a href="https://marketplace.visualstudio.com/items?itemName=glitchmuseum.glitchmuseum-vscode">
             GlitchMuseum on Visual Studio Marketplace
           </a>{" "}
           or{" "}
-          <a href="https://open-vsx.org/extension/glitchmuseum/glitchmuseum-vscode/0.3.0">
+          <a href="https://open-vsx.org/extension/glitchmuseum/glitchmuseum-vscode/0.4.0">
             Open VSX
           </a>
           . For offline installation in VS Code 1.100 or later,{" "}
-          <a href="https://github.com/fulminegit/glitchmuseum/releases/download/v0.3.0/glitchmuseum-vscode-0.3.0.vsix">
+          <a href="https://github.com/fulminegit/glitchmuseum/releases/download/v0.4.0/glitchmuseum-vscode-0.4.0.vsix">
             download the release VSIX
           </a>{" "}
           and choose <strong>Extensions: Install from VSIX</strong>.
