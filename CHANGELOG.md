@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.4.0 (prepared locally, unpublished)
+## v0.4.0
+
+[Stable release, source revisions, and checksums](https://github.com/fulminegit/glitchmuseum/releases/tag/v0.4.0).
 
 - Verification now requires an explicit passing receipt. A failed, skipped or stale test cannot satisfy a newly generated verification contract.
 - Internal held-out checks and declared hashes carry separate labels. Evidence summaries retain bounded public fields.

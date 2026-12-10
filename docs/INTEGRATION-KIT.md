@@ -4,7 +4,7 @@ Start with Node.js 24 or 26 and an empty directory. Install the pinned CLI from 
 
 ```sh
 npm init -y
-npm install --save-dev --save-exact glitchmuseum@0.3.0
+npm install --save-dev --save-exact glitchmuseum@0.4.0
 npx --no-install glitchmuseum verify GM-001 --fixture corrected
 npx --no-install glitchmuseum verify GM-001 --fixture failing
 ```

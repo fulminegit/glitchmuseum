@@ -274,3 +274,9 @@ The v0.4.0 pull request exposed a Windows error when concurrent Sentinel scans o
 - PR #37 merged the package source at `90c1811`. Its 22-job matrix passed. The post-merge matrix at `ac69724` passed after rerunning one macOS timing failure, with the original 2-second assertion and workload. The website deployment was skipped.
 - The four npm 0.4.0 tarballs matched the reviewed SHA-256 and public npm integrity values. Clean installs verified the schemas, shared evaluator, CLI exit codes and MCP stdio. The [official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fulminegit%2Fglitchmuseum/versions/0.4.0) lists the verified npm server.
 - The composite Action lockfile now pins the published CLI and core. The published packages produced exit codes 0, 1 and 2 through the pinned Action runner locally. The Python and Open VSX jobs pin the exact checked release assets before publishing.
+
+## Verified stable channels
+
+- [GitHub Release v0.4.0](https://github.com/fulminegit/glitchmuseum/releases/tag/v0.4.0) points to `7daacf7`. All ten public assets matched their SHA-256 digests. The package source remains `90c1811`.
+- Separate PyPI installs of the wheel and sdist passed the bridge test with the public npm CLI. Both extension registries supplied the same verified VSIX and passed clean VS Code installs.
+- Public Quickstarts and integration links now use 0.4.0. The independent synthetic evaluation and internal regression corpus remain clearly identified in the release notes.
